@@ -189,3 +189,19 @@ test('signed numeric-unit SSV callback grants 200 in the emulator and duplicate 
   assert.equal((await adCreditStatus(db,uid,now+101)).rewardBalance,200);
   assert.throws(()=>validatedAdMobReward(raw.replace('reward_amount=200','reward_amount=400'),keys,[unit],now+100));
 });
+
+test('non-expiring reward survives later days and months while daily watch allowance resets',async()=>{
+  const uid='ad-never-expires',unit='ca-app-pub-3940256099942544/5224354917';await user(uid);
+  const nonce=await issueAdCreditSession(db,uid,unit,now);
+  const input={txId:'never_expiring_reward_0001',nonce,unit,timestamp:now+100};
+  assert.equal(await applyAdCreditReward(db,input,'never',now+100),'granted');
+  const later=await adCreditStatus(db,uid,now+90*86400000);
+  assert.equal(later.rewardBalance,200);assert.equal(later.rewardsRemaining,10);
+  assert.equal(await applyAdCreditReward(db,input,'never',now+90*86400000),'duplicate');
+  assert.equal((await adCreditStatus(db,uid,now+90*86400000)).rewardBalance,200);
+  const nonce2=await issueAdCreditSession(db,uid,unit,now+90*86400000);
+  assert.equal(await applyAdCreditReward(db,{txId:'never_expiring_reward_0002',nonce:nonce2,unit,timestamp:now+90*86400000+100},'never',now+90*86400000+100),'granted');
+  const wallet=(await db.doc(`users/${uid}/aiWallet/main`).get()).data();
+  assert.equal(wallet.grants.length,1);assert.equal(wallet.totalAvailable,400);
+  assert.equal((await db.collection(`users/${uid}/aiGrants`).get()).size,2);
+});

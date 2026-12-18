@@ -29,7 +29,8 @@ export default function RewardCreditsPanel({uid,continueAnswer=false,onConfirmed
     <p className="text-xs text-slate-500">선택한 광고를 끝까지 보면 {AD_POLICY.rewardCredits}크레딧 · 하루 최대 {(AD_POLICY.rewardCredits*AD_POLICY.dailyRewardLimit).toLocaleString()}크레딧</p>
     {status&&<p className="text-xs text-slate-500">다음 횟수 초기화: {new Date(status.resetAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})} (한국 시간)</p>}
     <button disabled={busy||!native||!status?.enabled||status.rewardsRemaining<1} onClick={()=>void watch()} className="w-full min-h-11 rounded-xl bg-blue-600 text-white text-sm font-bold disabled:opacity-40">{busy?'광고 보상 확인 중…':continueAnswer?'광고 보고 답변 이어받기':`광고 보고 ${AD_POLICY.rewardCredits}크레딧 받기`}</button>
-    <p className="text-xs text-slate-500">{native?'광고는 선택 사항이에요. 시청하지 않아도 기본 학습 기능을 이용할 수 있어요.':'웹에서는 광고를 재생하거나 보상을 지급하지 않아요.'}</p>
+    {status?.rewardExpiryPolicy==='never'&&<p className="text-xs text-slate-500">광고 보상 크레딧은 만료 없이 사용할 수 있어요.</p>}
+    <p className="text-xs text-slate-500">{native?'광고는 선택 사항이에요. 시청하지 않아도 기본 학습 기능을 이용할 수 있어요.':Capacitor.isNativePlatform()?'이 앱 버전은 아직 광고 연결 전이에요. 광고가 연결된 새 버전에서 이용해 주세요.':'웹에서는 광고를 재생하거나 보상을 지급하지 않아요.'}</p>
     {continueAnswer&&<p className="text-xs text-slate-500">질문은 유지돼요. 보상 확인 후 다시 요청하며, 긴 질문·사진은 200크레딧보다 많이 필요할 수 있어요.</p>}
     {message&&<p role="status" className="text-xs text-slate-500">{message}</p>}
     {native&&status?.enabled&&<button onClick={()=>void showAdPrivacyOptions().catch(()=>setMessage('현재 광고 개인정보 옵션을 열 수 없어요.'))} className="text-xs underline text-slate-500">광고 개인정보 옵션</button>}

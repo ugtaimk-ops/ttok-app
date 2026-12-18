@@ -14,8 +14,8 @@ android {
         applicationId "com.ttokapp.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 33
-        versionName "1.0.33"
+        versionCode 34
+        versionName "1.0.34"
         manifestPlaceholders.admobAppId = System.getenv('ADMOB_APP_ID_ANDROID') ?: 'ca-app-pub-3940256099942544~3347511713'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

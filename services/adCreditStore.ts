@@ -47,7 +47,17 @@ export async function applyAdCreditReward(db:any,input:{txId:string;nonce:string
     if(pendingSnap.data()?.nonce===input.nonce)tx.delete(pending);
     if(!granted)return 'daily-cap';
     const grant={id:`ad:${hash}`,source:'ad' as const,plan:'free' as const,granted:AD_POLICY.rewardCredits,remaining:AD_POLICY.rewardCredits,startsAt:input.timestamp,expiresAt};
-    const state:CreditState={...emptyCreditState(),grants:[...(saved.data()?.grants||[]).filter((g:any)=>g.source!=='ad'||g.expiresAt>now),grant]};
+    const grants=(saved.data()?.grants||[]).filter((g:any)=>g.source!=='ad'||g.expiresAt>now);
+    if(expiryPolicy==='never'){
+      // A stable bucket keeps reservations valid and avoids an unbounded wallet
+      // document. Individual signed payouts are still recorded in aiGrants.
+      const id='ad:permanent-v1',bucket=grants.find((g:any)=>g.id===id);
+      if(bucket){
+        if(bucket.source!=='ad'||bucket.expiresAt!==Number.MAX_SAFE_INTEGER)throw fault('INVALID_AD_BUCKET');
+        bucket.granted+=AD_POLICY.rewardCredits;bucket.remaining+=AD_POLICY.rewardCredits;
+      }else grants.push({...grant,id});
+    }else grants.push(grant);
+    const state:CreditState={...emptyCreditState(),grants};
     tx.set(wallet,{...saved.data(),grants:state.grants,totalAvailable:creditBalance(state,now),updatedAt:now},{merge:true});
     tx.create(user.collection('aiGrants').doc(grant.id),{...grant,createdAt:now});
     tx.set(day,{count:count+1,credits:(count+1)*AD_POLICY.rewardCredits,updatedAt:now});

@@ -2,7 +2,7 @@ import { createHash, randomBytes, verify } from "node:crypto";
 import { getAdminFirestore } from "./usageService";
 import { emptyState, grantAdReward, type QuotaState } from "./entitlements";
 import {applyAdCreditReward} from './adCreditStore';
-import {AD_POLICY} from '../shared/adPolicy';
+import {AD_POLICY,ADMOB_SSV_SETUP_DATA} from '../shared/adPolicy';
 
 const KEYS_URL = "https://www.gstatic.com/admob/reward/verifier-keys.json";
 let cachedKeys: Map<string, string> | null = null;
@@ -63,16 +63,22 @@ export async function createAdRewardSession(uid: string): Promise<string> {
   return nonce;
 }
 
-export async function acceptAdMobCallback(rawQuery: string): Promise<"granted" | "duplicate" | "daily-cap"> {
+export function isAdMobSetupVerification(verified:{nonce:string;params:URLSearchParams}){
+  return verified.nonce===ADMOB_SSV_SETUP_DATA&&verified.params.get('reward_amount')===String(AD_POLICY.rewardCredits);
+}
+
+export async function acceptAdMobCallback(rawQuery: string): Promise<"granted" | "duplicate" | "daily-cap" | "setup-verified"> {
   const expectedUnits=[process.env.ADMOB_REWARDED_AD_UNIT_ID,process.env.ADMOB_REWARDED_AD_UNIT_ID_IOS].filter(Boolean);
   if (!expectedUnits.length) throw new Error("AdMob reward unit is not configured");
   let keys=await getKeys();
   const keyId=rawQuery.match(/&key_id=(\d+)$/)?.[1];
   if(keyId&&!keys.has(keyId)){keys=await getKeys(true);if(!keys.has(keyId))throw Error('AdMob verification key unavailable');}
   const now=Date.now();
-  const {params,txId,nonce,timestamp,unit:expectedUnit}=validatedAdMobReward(rawQuery,keys,expectedUnits as string[],now);
+  const verified=validatedAdMobReward(rawQuery,keys,expectedUnits as string[],now);
+  if(isAdMobSetupVerification(verified))return 'setup-verified';
+  const {params,txId,nonce,timestamp,unit:expectedUnit}=verified;
   if(params.get('reward_amount')===String(AD_POLICY.rewardCredits)){
-    if(process.env.AD_CREDITS_ENABLED!=='true')throw Error('AdMob credits not configured');
+    if(process.env.MONETIZATION_V7_ENABLED!=='true'||process.env.AD_CREDITS_ENABLED!=='true')throw Error('AdMob credits not configured');
     if(!/^[A-Za-z0-9_-]{16,256}$/.test(txId)||!/^[A-Za-z0-9_-]{32}$/.test(nonce)||params.get('reward_item')!=='ai_credit'||!Number.isSafeInteger(timestamp)||timestamp>now+300_000||now-timestamp>7*86400_000)throw Error('Invalid AdMob reward claims');
     return applyAdCreditReward(getAdminFirestore(),{txId,nonce,unit:expectedUnit,timestamp},process.env.AD_REWARD_EXPIRY,now);
   }

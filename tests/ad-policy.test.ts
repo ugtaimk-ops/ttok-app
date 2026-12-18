@@ -15,6 +15,7 @@ test('reward policy is 200 x 10 and KST reset crosses midnight exactly',()=>{
   assert.notEqual(freeDayPeriod(now-1).id,freeDayPeriod(now).id);
   assert.equal(freeDayPeriod(now-1).expiresAt,now);
   assert.throws(()=>rewardExpiry(now,undefined));assert.equal(rewardExpiry(now,'30-days'),now+30*86400000);
+  assert.equal(rewardExpiry(now,'never'),Number.MAX_SAFE_INTEGER);
 });
 test('ad credits do not prevent the daily free grant or change base allowance',()=>{
   const state=emptyCreditState();state.grants.push({id:'ad:fixture',source:'ad',plan:'free',granted:200,remaining:200,startsAt:now,expiresAt:now+86400000});

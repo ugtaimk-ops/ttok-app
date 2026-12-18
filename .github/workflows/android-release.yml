@@ -7,6 +7,9 @@ jobs:
   build:
     name: Build Signed Release AAB
     runs-on: ubuntu-latest
+    env:
+      VITE_ADS_ENABLED: ${{ vars.VITE_ADS_ENABLED || 'false' }}
+      ADMOB_APP_ID_ANDROID: ${{ vars.ADMOB_APP_ID_ANDROID }}
 
     steps:
       - name: Checkout Code
@@ -22,6 +25,9 @@ jobs:
 
       - name: Check dependency advisories
         run: npm audit --audit-level=high
+
+      - name: Verify Android ad build configuration
+        run: node scripts/verify-ad-build-config.mjs
 
       - name: Verify Google Play RevenueCat key
         env:

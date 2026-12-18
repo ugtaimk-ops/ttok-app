@@ -4,7 +4,7 @@ import {getAdminFirestore} from './usageService';
 import {creditsEnabled,creditOperation} from './creditStore';
 import {adCreditStatus,issueAdCreditSession,rewardExpiry} from './adCreditStore';
 const rewardUnit=(platform:unknown)=>platform==='ios'?process.env.ADMOB_REWARDED_AD_UNIT_ID_IOS:process.env.ADMOB_REWARDED_AD_UNIT_ID;
-export function adConfigured(platform:unknown='android'){try{rewardExpiry(Date.now(),process.env.AD_REWARD_EXPIRY);const audience=process.env.AD_AUDIENCE_POLICY;return creditsEnabled()&&process.env.AD_CREDITS_ENABLED==='true'&&!!rewardUnit(platform)&&['general','mixed','children'].includes(audience||'')&&(audience==='general'||process.env.AD_FAMILIES_APPROVED==='true');}catch{return false;}}
+export function adConfigured(platform:unknown='android'){try{rewardExpiry(Date.now(),process.env.AD_REWARD_EXPIRY);const audience=process.env.AD_AUDIENCE_POLICY;return creditsEnabled()&&process.env.AD_CREDITS_ENABLED==='true'&&/^ca-app-pub-\d{16}\/\d{10}$/.test(rewardUnit(platform)||'')&&['general','mixed','children'].includes(audience||'')&&(audience==='general'||process.env.AD_FAMILIES_APPROVED==='true');}catch{return false;}}
 export async function adStatus(req:Request,res:Response){
   if(!creditsEnabled())return res.status(404).json({code:'CREDITS_DISABLED'});
   try{
@@ -13,7 +13,7 @@ export async function adStatus(req:Request,res:Response){
     const state=await adCreditStatus(getAdminFirestore(),uid);
     const plan=subscription.legacy?'legacy':subscription.plans.includes('max')?'max':subscription.plans.includes('pro')?'pro':subscription.plans.includes('basic')?'basic':'free';
     const platform=req.query.platform;
-    return res.setHeader('Cache-Control','no-store').json({...state,serverNow:Date.now(),policy:AD_POLICY,plan,verified:true,enabled:adConfigured(platform)&&!subscription.legacy,childDirected:process.env.AD_AUDIENCE_POLICY!=='general',appOpenEnabled:process.env.AD_APP_OPEN_ENABLED==='true'&&process.env.AD_AUDIENCE_POLICY==='general'&&(plan==='free'||plan==='basic'),rewardedUnit:adConfigured(platform)?rewardUnit(platform):null,appOpenUnit:(platform==='ios'?process.env.ADMOB_APP_OPEN_AD_UNIT_ID_IOS:process.env.ADMOB_APP_OPEN_AD_UNIT_ID)||null});
+    return res.setHeader('Cache-Control','no-store').json({...state,serverNow:Date.now(),policy:AD_POLICY,rewardExpiryPolicy:process.env.AD_REWARD_EXPIRY||null,plan,verified:true,enabled:adConfigured(platform)&&!subscription.legacy,childDirected:process.env.AD_AUDIENCE_POLICY!=='general',appOpenEnabled:process.env.AD_APP_OPEN_ENABLED==='true'&&process.env.AD_AUDIENCE_POLICY==='general'&&(plan==='free'||plan==='basic'),rewardedUnit:adConfigured(platform)?rewardUnit(platform):null,appOpenUnit:(platform==='ios'?process.env.ADMOB_APP_OPEN_AD_UNIT_ID_IOS:process.env.ADMOB_APP_OPEN_AD_UNIT_ID)||null});
   }catch{return res.status(503).json({error:'광고 보상 상태를 확인하지 못했어요.'});}
 }
 export async function adSession(req:Request,res:Response){

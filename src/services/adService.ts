@@ -2,7 +2,7 @@ import {Capacitor,type PluginListenerHandle} from '@capacitor/core';
 import {auth} from '../lib/firebase';
 import {robustFetch} from '../lib/api';
 import {AD_POLICY,appOpenAllowed,type AdPlan} from '../../shared/adPolicy';
-export type AdStatus={balance:number;baseBalance:number;rewardBalance:number;rewardCredits:number;rewardsRemaining:number;resetAt:number;serverNow:number;enabled:boolean;childDirected:boolean;plan:AdPlan;verified:boolean;appOpenEnabled:boolean;rewardedUnit:string|null;appOpenUnit:string|null};
+export type AdStatus={balance:number;baseBalance:number;rewardBalance:number;rewardCredits:number;rewardsRemaining:number;resetAt:number;serverNow:number;rewardExpiryPolicy?:'never'|'kst-day'|'30-days'|null;enabled:boolean;childDirected:boolean;plan:AdPlan;verified:boolean;appOpenEnabled:boolean;rewardedUnit:string|null;appOpenUnit:string|null};
 let showing=false,initialized=false;
 const nativeEnabled=()=>Capacitor.isNativePlatform()&&(import.meta as any).env.VITE_ADS_ENABLED==='true';
 export async function getAdStatus():Promise<AdStatus>{const r=await robustFetch(`/api/ad/status?platform=${Capacitor.getPlatform()}`);if(!r.ok)throw Error('광고 보상 상태를 확인하지 못했어요.');return r.json();}

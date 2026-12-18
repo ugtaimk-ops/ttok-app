@@ -338,7 +338,7 @@ app.get('/api/shared-study/collection/:name', async (req, res) => {
 
 // Health Check Endpoint
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", version: "1.0.33", revision: process.env.RENDER_GIT_COMMIT?.slice(0,12) || null, message: "TTOK Backend Server is running!", timestamp: new Date().toISOString() });
+  res.json({ status: "ok", version: "1.0.34", revision: process.env.RENDER_GIT_COMMIT?.slice(0,12) || null, message: "TTOK Backend Server is running!", timestamp: new Date().toISOString() });
 });
 
 // Reading usage does not consume an AI request. It also persists a zero count
@@ -978,7 +978,7 @@ app.post('/api/ad/reward-session/:nonce/close',closeAdSession);
 app.post('/api/ad/reward-session',adSession);
 
 app.get("/admob/ssv", async (req, res) => {
-  if (!quotaV6Enabled()&&!creditsEnabled()) return res.sendStatus(503);
+  // Signed setup checks do not write data. Real payouts remain feature-gated.
   try {
     const raw = req.originalUrl.split("?")[1] || "";
     await acceptAdMobCallback(raw);
