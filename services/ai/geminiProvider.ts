@@ -123,6 +123,7 @@ export class GeminiProvider implements AIService {
       type: mapType(schema.type),
       description: schema.description,
     };
+    if(schema.nullable === true) result.nullable=true;
 
     if (schema.properties) {
       result.properties = {};
@@ -241,20 +242,31 @@ export class GeminiProvider implements AIService {
     const output=Math.min(options.maxOutputTokens || 1024, 4096);
     // An explicit per-request ceiling, with margin for token-count differences.
     const reserveRates={...rates,inputUsdPerMillion:Math.max(rates.inputUsdPerMillion,rates.audioInputUsdPerMillion||0)};
-    const reserve=priceGeminiUsage({promptTokenCount:Math.ceil(count.totalTokens!*1.2)+128,candidatesTokenCount:output},reserveRates).credits;
+    const reserve=Math.max(1,priceGeminiUsage({promptTokenCount:Math.ceil(count.totalTokens!*1.2)+128,candidatesTokenCount:output},reserveRates).credits);
     const reservation=await creditOperation(context.uid,'reserve',context.requestId,reserve);
     if(reservation.legacy) throw Error('Subscription changed; retry request');
-    let received=false;
+    let intentRecorded=false;
     try {
       return await this.generateUnmetered({...options,modelOverride:model,maxOutputTokens:output}, async usage=>{
-        received=true;
         const actual=priceGeminiUsage(usage,rates);
-        await creditOperation(context.uid,'settle',context.requestId,actual.credits);
+        const measured={model,feature:options.costContext?.feature || 'study',...actual};
+        await creditOperation(context.uid,'prepare',context.requestId,actual.credits,measured);
+        intentRecorded=true;
+        // A failed commit is safe to retry with this permanent request ID.
+        let failure:unknown;
+        for(let attempt=0;attempt<3;attempt++){
+          try{await creditOperation(context.uid,'settle',context.requestId,actual.credits,measured);return;}
+          catch(error){failure=error;}
+        }
+        throw failure;
       },true);
     } catch(error) {
-      // Once Gemini returned usage, a storage failure requires reconciliation;
-      // never refund a successfully generated paid response automatically.
-      if(!received) await creditOperation(context.uid,'release',context.requestId);
+      // Measured intent is durable before settlement. A later balance/request
+      // read settles it. Missing usage is refunded without inventing a charge.
+      if(!intentRecorded){
+        try{await creditOperation(context.uid,'release',context.requestId);}
+        catch{console.error('[Credits] Refund deferred until reservation recovery');}
+      }
       throw error;
     }
   }

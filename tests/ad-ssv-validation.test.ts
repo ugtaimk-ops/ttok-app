@@ -1,0 +1,19 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign} from 'node:crypto';
+import {validatedAdMobReward} from '../services/adRewardService';
+const unit='ca-app-pub-3940256099942544/5224354917',now=Date.now();
+const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const keys=new Map([['7',String(publicKey.export({type:'spki',format:'pem'}))]]);
+function signed(patch:Record<string,string>={},extra=''){
+ const query=new URLSearchParams({ad_unit:'5224354917',custom_data:'A'.repeat(32),reward_amount:'200',reward_item:'ai_credit',timestamp:String(now),transaction_id:'test_transaction_00000001',...patch}).toString()+extra;
+ return query+'&signature='+sign('sha256',Buffer.from(query),privateKey).toString('base64url')+'&key_id=7';
+}
+test('SSV numeric and SDK units resolve to the configured SDK ID',()=>{
+ assert.equal(validatedAdMobReward(signed(),keys,[unit],now).unit,unit);
+ assert.equal(validatedAdMobReward(signed({ad_unit:unit}),keys,[unit],now).unit,unit);
+});
+test('SSV rejects bad signatures, units, duplicate claims, reward, timestamps, and nonce',()=>{
+ for(const raw of [signed().replace('reward_amount=200','reward_amount=400'),signed({ad_unit:'0000000000'}),signed({},'&ad_unit=5224354917'),signed({reward_amount:'500'}),signed({timestamp:String(now-8*86400000)}),signed({custom_data:'invalid'}),signed().replace('key_id=7','key_id=8')])
+  assert.throws(()=>validatedAdMobReward(raw,keys,[unit],now));
+});

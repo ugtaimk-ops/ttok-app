@@ -1,3 +1,7 @@
+import {parseNeisMeals} from './shared/mealResponse';
+import { creditProductCatalog, creditHistory } from "./services/creditRoutes";
+import {normalizeAssessmentExtraction} from './services/assessmentValidation';
+import {normalizePracticeResult} from './services/practiceValidation';
 import { handleStudyChat } from "./services/chatRoute";
 import { validChatBody } from "./services/chatPrompt";
 import { creditContext, creditOperation, creditsEnabled } from "./services/creditStore";
@@ -10,11 +14,12 @@ import path from "path";
 import { createHash } from "crypto";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
-import rateLimit from "express-rate-limit";
+import rateLimit, {ipKeyGenerator} from "express-rate-limit";
 import { getAIService, parseJSONResponse } from "./services/ai";
 import { verifyRequestIdentity, isAccountDeleted, deleteAccountData, pruneExpiredServerData, checkAndConsumeUsage, getCurrentUsage, refundUsage, getCachedProblem, saveProblemResult, getCachedAiResult, saveCachedAiResult, getAdminFirestore, currentMonthKey } from "./services/usageService";
 import { quotaV6Enabled, getQuotaStatus, reserveQuota, finishQuota, requestIdFromHeader, fallbackRequestId } from "./services/aiQuotaStore";
-import { createAdRewardSession, acceptAdMobCallback } from "./services/adRewardService";
+import { acceptAdMobCallback } from "./services/adRewardService";
+import {adStatus,adSession,adSessionStatus,closeAdSession} from './services/adRoutes';
 import { verifyWebhookAuth, handleWebhookEvent } from "./services/revenueCatService";
 import { isPostgresConfigured, validCollection, validDocumentId, validUserPayload, getUserDocuments, putUserDocument, deleteUserDocument, getStorageStatus } from "./services/postgresStore";
 import { ADMIN_SECTIONS, configuredAdminUids, getAdminSection } from "./services/adminDashboardService";
@@ -53,6 +58,7 @@ app.use((req, res, next) => {
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 120,
+  keyGenerator: req => (req as any).uid ? "user:"+(req as any).uid : ipKeyGenerator(req.ip || "unknown"),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요." }
@@ -63,6 +69,7 @@ const apiLimiter = rateLimit({
 const aiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 40,
+  keyGenerator: req => (req as any).uid || ipKeyGenerator(req.ip || "unknown"),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "AI 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요." }
@@ -74,21 +81,18 @@ const aiLimiter = rateLimit({
 const sharedStudyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 300,
+  keyGenerator: req => (req as any).uid ? "user:"+(req as any).uid : ipKeyGenerator(req.ip || "unknown"),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요." },
 });
-app.use("/api/shared-study", sharedStudyLimiter);
-app.use("/api/", (req, res, next) =>
-  /^\/api\/shared-study(?:\/|\?)/.test(req.originalUrl) ? next() : apiLimiter(req, res, next));
-
 // A value bundled into an APK is extractable, so authenticate every API caller
 // with their Firebase ID token. Older app versions may still send X-App-Secret;
 // it is ignored and kept only in the CORS allow-header for compatibility.
 app.use("/api/", async (req, res, next) => {
   if (req.path === "/health") return next();
   const identity = await verifyRequestIdentity(req);
-  if (!identity) return res.status(401).json({ error: "로그인이 필요해요. 이메일 계정은 인증 후 다시 로그인해 주세요.", code: "AUTH_REQUIRED" });
+  if (!identity) return apiLimiter(req,res,()=>res.status(401).json({ error: "로그인이 필요해요. 이메일 계정은 인증 후 다시 로그인해 주세요.", code: "AUTH_REQUIRED" }));
   if (req.path.startsWith("/admin/")) {
     const admins = configuredAdminUids();
     if (admins.length === 0) return res.status(503).json({ code: "ADMIN_NOT_CONFIGURED", error: "관리자 UID가 서버에 설정되지 않았습니다." });
@@ -115,6 +119,12 @@ app.use("/api/", async (req, res, next) => {
     return res.status(503).json({ error: "계정 상태를 확인하지 못했어요. 잠시 후 다시 시도해 주세요." });
   }
 });
+
+// Verified users on school Wi-Fi have separate budgets. Invalid callers above
+// still share the IP budget, and all rate checks precede large body parsing.
+app.use("/api/shared-study", sharedStudyLimiter);
+app.use("/api/", (req,res,next)=>
+  req.path==='/health'||req.path.startsWith('/shared-study')?next():apiLimiter(req,res,next));
 
 // Authenticate before parsing large image/video bodies. The webhook has its
 // own secret and a small body cap; unauthenticated clients cannot allocate
@@ -175,6 +185,7 @@ app.use(AI_ROUTES, (req, res, next) => {
       validString(body.text, 20_000) && validString(body.additionalQuestion, 1000) &&
       validImage(body.imageBase64, body.mimeType);
   } else if (route === "/api/chat") {
+    if(body.expectedUid!==undefined && body.expectedUid!==(req as any).uid) return res.status(409).json({error:'계정이 변경됐어요. 다시 질문해 주세요.',code:'ACCOUNT_CHANGED'});
     valid = validChatBody(body) && validImage(body.imageBase64, body.mimeType);
   } else if (route === "/api/home/ai-report") {
     valid = validReportList(body.todos, ["text", "category", "dueDate"]) &&
@@ -210,14 +221,15 @@ app.use([...AI_ROUTES, "/api/problem/solve"], async (req,res,next)=>{
   if(!creditsEnabled()) return next();
   try {
     const uid=(req as any).uid as string;
-    const status=await creditOperation(uid,'status');
-    if(status.legacy) return next();
+    const requestId=requestIdFromHeader(req.header('x-ai-request-id')) || fallbackRequestId(uid,req.path,req.body);
+    const context={uid,requestId};
+    const status=await creditContext.run(context,()=>creditOperation(uid,'status'));
+    if(status.legacy) {(req as any).legacyCreditMigration=!!status.migrationRequired;return next();}
     const premium=status.plans.some((p:string)=>p==='pro'||p==='max');
     if(req.originalUrl.split('?')[0]==='/api/home/ai-report' && !premium) return res.status(403).json({error:'Pro 또는 Max 구독이 필요한 기능이에요.'});
     (req as any).creditBilling=true;
     (req as any).isPremium=premium;
-    const requestId=requestIdFromHeader(req.header('x-ai-request-id')) || fallbackRequestId(uid,req.path,req.body);
-    return creditContext.run({uid,requestId},()=>next());
+    return creditContext.run(context,()=>next());
   } catch {return res.status(503).json({error:'AI 크레딧을 확인하지 못했어요.',code:'CREDITS_UNAVAILABLE'});}
 });
 app.use(AI_ROUTES, async (req, res, next) => {
@@ -228,7 +240,7 @@ app.use(AI_ROUTES, async (req, res, next) => {
     const isRepeatableStudyRequest = route === "/api/study/action" &&
       (req.body?.actionType === "quiz" || req.body?.actionType === "question");
     if (CACHEABLE_AI_ROUTES.has(route) && !isRepeatableStudyRequest) {
-      const hash = createHash("sha256").update("ai-cache-v1:").update(route).update(JSON.stringify(req.body || {})).digest("hex");
+      const hash = createHash("sha256").update(route==="/api/assessment/extract"?"assessment-date-v2:":"ai-cache-v1:").update(route).update(JSON.stringify(req.body || {})).digest("hex");
       (req as any).aiCacheHash = hash;
       try {
         const cached = await getCachedAiResult(uid, hash);
@@ -237,7 +249,7 @@ app.use(AI_ROUTES, async (req, res, next) => {
         console.warn("[AI] Cache lookup unavailable:", cacheError);
       }
     }
-    if (quotaV6Enabled()) {
+    if (quotaV6Enabled() || (req as any).legacyCreditMigration) {
       if (route === "/api/home/ai-report" && !(await getQuotaStatus(uid)).adFree) {
         return res.status(403).json({ error: "AI 리포트는 똑 PRO 전용 기능이에요.", code: "PREMIUM_REQUIRED" });
       }
@@ -326,34 +338,32 @@ app.get('/api/shared-study/collection/:name', async (req, res) => {
 
 // Health Check Endpoint
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", version: "1.0.26", message: "TTOK Backend Server is running!", timestamp: new Date().toISOString() });
+  res.json({ status: "ok", version: "1.0.33", revision: process.env.RENDER_GIT_COMMIT?.slice(0,12) || null, message: "TTOK Backend Server is running!", timestamp: new Date().toISOString() });
 });
 
 // Reading usage does not consume an AI request. It also persists a zero count
 // when the Korean calendar month changes, so all devices show the new month
 // immediately after opening the app rather than waiting for an AI request.
-app.get('/api/credits/products', (req,res)=>{
-  if(!creditsEnabled()) return res.sendStatus(404);
-  try { const products=JSON.parse(process.env.CREDIT_PRODUCT_MAP_JSON||'{}');
-    return res.setHeader('Cache-Control','no-store').json({products});
-  }catch{return res.sendStatus(503);}
-});
+app.get('/api/credits/products', creditProductCatalog);
+app.get('/api/credits/history', creditHistory);
 app.get("/api/usage/status", async (req, res) => {
   const uid = (req as any).uid as string;
+  let migrationRequired=false;
   try {
     if(creditsEnabled()) {
       const credits=await creditOperation(uid,'status');
+      migrationRequired=!!credits.migrationRequired;
       if(!credits.legacy) return res.setHeader('Cache-Control','no-store').json({version:7,credits,month:currentMonthKey(),used:0,limit:credits.balance,isPremium:credits.plans.some((p:string)=>p==='pro'||p==='max')});
     }
-    if (quotaV6Enabled()) {
+    if (quotaV6Enabled() || migrationRequired) {
       res.setHeader("Cache-Control", "no-store");
       const quota = await getQuotaStatus(uid, req.query.refresh === "1");
       const limit = quota.mode === "paid" ? quota.plans.reduce((n, p) => n + p.total, 0) : 1;
-      return res.json({ version: 6, quota, month: currentMonthKey(), used: limit - quota.subscriptionRemaining,
+      return res.json({ version: 6, migrationRequired, quota, month: currentMonthKey(), used: limit - quota.subscriptionRemaining,
         limit, isPremium: quota.adFree });
     }
     const { month, used, limit, isPremium } = await getCurrentUsage(uid);
-    return res.json({ month, used, limit, isPremium });
+    return res.json({ month, used, limit, isPremium, migrationRequired });
   } catch (err) {
     console.error("[UsageLimit] Status failed:", err);
     return res.status(503).json({ error: "AI 사용량을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.", code: "USAGE_UNAVAILABLE" });
@@ -401,7 +411,7 @@ app.post("/api/problem/solve", async (req, res) => {
     if (!pending) {
       pending = (async () => {
         const quotaRequestId = requestIdFromHeader(req.header("x-ai-request-id")) || fallbackRequestId(uid, "/api/problem/solve", { hash });
-        const usage = (req as any).creditBilling ? {allowed:true} : quotaV6Enabled() ? await reserveQuota(uid, quotaRequestId, true) : await checkAndConsumeUsage(uid);
+        const usage = (req as any).creditBilling ? {allowed:true} : (quotaV6Enabled() || (req as any).legacyCreditMigration) ? await reserveQuota(uid, quotaRequestId, true) : await checkAndConsumeUsage(uid);
         if (!usage.allowed) {
           const error: any = new Error("AI 이용 횟수를 모두 사용했어요.");
           error.status = 403;
@@ -439,11 +449,11 @@ app.post("/api/problem/solve", async (req, res) => {
         const result = { source: "gemini", model: "gemini-2.5-flash-lite", ...parsed };
         try { await saveProblemResult(uid, hash, result); }
         catch (error) { console.error("[ProblemSolve] Cache record failed:", error); }
-        if (!(req as any).creditBilling && quotaV6Enabled()) await finishQuota(uid, quotaRequestId, true);
+        if (!(req as any).creditBilling && (quotaV6Enabled() || (req as any).legacyCreditMigration)) await finishQuota(uid, quotaRequestId, true);
         return result;
         } catch (error) {
           try { if ((req as any).creditBilling) { /* provider handles credits */ }
-            else if (quotaV6Enabled()) await finishQuota(uid, quotaRequestId, false);
+            else if (quotaV6Enabled() || (req as any).legacyCreditMigration) await finishQuota(uid, quotaRequestId, false);
             else if ("month" in usage) await refundUsage(uid, usage.month); }
           catch (refundError) { console.error("[ProblemSolve] Refund failed:", refundError); }
           throw error;
@@ -497,34 +507,8 @@ app.get("/api/meal/info", async (req, res) => {
     const data = await neisResponse.json() as any;
     console.log(`[Proxy] Meal response received`, JSON.stringify(data).substring(0, 200));
 
-    // NEIS reports both "no data for this date" and genuine errors (bad key,
-    // malformed school/office code, rate limit, etc.) via a RESULT.CODE field
-    // at the top level rather than an HTTP error status. Previously only the
-    // client's direct-fetch path checked this - the proxy just fell through
-    // to `return res.json([])`, silently presenting real API errors as an
-    // empty "no meal today" result.
-    if (data && data.RESULT) {
-      if (data.RESULT.CODE === "INFO-200") {
-        return res.json([]);
-      }
-      if (data.RESULT.CODE !== "INFO-000") {
-        console.error(`[Proxy Error] NEIS returned an error code: ${data.RESULT.CODE} - ${data.RESULT.MESSAGE}`);
-        return res.status(502).json({ error: `급식 정보를 불러오지 못했습니다. (NEIS: ${data.RESULT.CODE})` });
-      }
-    }
-
-    if (data && data.mealServiceDietInfo && data.mealServiceDietInfo[1] && data.mealServiceDietInfo[1].row) {
-      const meals = data.mealServiceDietInfo[1].row.map((item: any) => ({
-        mealType: item.MMEAL_SC_NM,     // 조식, 중식, 석식
-        date: item.MLSV_YMD,            // YYYYMMDD
-        menu: item.DDISH_NM,            // 쌀밥<br/>미역국...
-        calories: item.CAL_INFO,        // 650.5 kcal
-        nutrition: item.NTR_INFO,       // 영양정보
-        origin: item.ORPLC_INFO         // 원산지 정보
-      }));
-      return res.json(meals);
-    }
-    return res.json([]);
+    res.setHeader('X-Meal-Source','NEIS');
+    return res.json(parseNeisMeals(data));
   } catch (error: any) {
     console.error("Meal info search error:", error);
     res.status(500).json({ error: "급식 정보를 불러오지 못했습니다." });
@@ -645,7 +629,7 @@ app.post("/api/practice/analyze", async (req, res) => {
 - 표정: 얼굴에 보이는 표정과 주제에 맞는 변화. 얼굴이 안 보이면 임의로 칭찬하지 마세요
 80점 이상은 해당 근거가 영상/음성에 뚜렷할 때만, 90점 이상은 우수한 부분이 여러 번 관찰될 때만 주세요. 단순히 연습을 마쳤다는 이유로 고득점을 주지 마세요.
 대본은 내용 비교에만 쓰고, 대본만 보고 발음·시선·자세를 평가하지 마세요.
-발화가 없거나 화면에 사람이 안 보이는 경우 해당 항목은 0점을 주고 이유를 적으세요.
+발화가 없거나 화면에 사람이 안 보이거나 항목을 관찰할 수 없는 경우 해당 점수와 측정 불가한 필러 수는 null로 반환하고 분석 설명에 분석 불가 이유를 적으세요. 관찰하지 못한 항목에 0점을 부여하지 마세요. 외모나 체형을 평가하거나 감정·심리 상태를 단정하지 마세요. 결과는 AI의 관찰 의견이지 기기의 정밀 측정값이 아닙니다.
 피드백 3~5개에 각각 실제 관찰한 장면/발화와 구체적인 개선 행동을 넣으세요. 보이지 않거나 들리지 않은 사실은 지어내지 마세요.
 JSON 스키마를 정확히 따르세요.`;
 
@@ -663,16 +647,16 @@ JSON 스키마를 정확히 따르세요.`;
         responseSchema: {
           type: "OBJECT",
           properties: {
-            totalScore: { type: "NUMBER", description: "발표의 종합 점수 (0-100)" },
+            totalScore: { type: "NUMBER", nullable: true, description: "발표의 종합 점수 (0-100)" },
             scores: {
               type: "OBJECT",
               properties: {
-                eye_contact: { type: "NUMBER", description: "시선 처리 점수 (0-100)" },
-                voice: { type: "NUMBER", description: "목소리 크기/자신감 점수 (0-100)" },
-                pronunciation: { type: "NUMBER", description: "발음 선명도 점수 (0-100)" },
-                posture: { type: "NUMBER", description: "바른 자세 점수 (0-100)" },
-                gestures: { type: "NUMBER", description: "제스처/손짓 점수 (0-100)" },
-                expression: { type: "NUMBER", description: "표정 및 전달 태도 점수 (0-100)" }
+                eye_contact: { type: "NUMBER", nullable: true, description: "시선 처리 점수 (0-100)" },
+                voice: { type: "NUMBER", nullable: true, description: "목소리 크기/자신감 점수 (0-100)" },
+                pronunciation: { type: "NUMBER", nullable: true, description: "발음 선명도 점수 (0-100)" },
+                posture: { type: "NUMBER", nullable: true, description: "바른 자세 점수 (0-100)" },
+                gestures: { type: "NUMBER", nullable: true, description: "제스처/손짓 점수 (0-100)" },
+                expression: { type: "NUMBER", nullable: true, description: "표정 및 전달 태도 점수 (0-100)" }
               },
               required: ["eye_contact", "voice", "pronunciation", "posture", "gestures", "expression"]
             },
@@ -681,7 +665,7 @@ JSON 스키마를 정확히 따르세요.`;
               properties: {
                 speed: { type: "STRING", description: "말의 속도 평가" },
                 pronunciation: { type: "STRING", description: "선명한 발음 평가" },
-                fillerWordsCount: { type: "NUMBER", description: "불필요한 필러어('음', '어' 등) 사용 횟수" },
+                fillerWordsCount: { type: "NUMBER", nullable: true, description: "불필요한 필러어('음', '어' 등) 사용 횟수" },
                 pauses: { type: "STRING", description: "안정적 쉼표/끊어 읽기 평가" }
               },
               required: ["speed", "pronunciation", "fillerWordsCount", "pauses"]
@@ -713,15 +697,7 @@ JSON 스키마를 정확히 따르세요.`;
     }
 
     console.log("[BACKEND] Parsing JSON response for Practice Analysis...");
-    const data = parseJSONResponse(responseText);
-    const scoreKeys = ["eye_contact", "voice", "pronunciation", "posture", "gestures", "expression"];
-    if (!data || !data.scores || !scoreKeys.every(key => typeof data.scores[key] === "number" && Number.isFinite(data.scores[key]) && data.scores[key] >= 0 && data.scores[key] <= 100) ||
-        !Array.isArray(data.feedback) || data.feedback.length < 3 || !data.voiceAnalysis || !data.videoAnalysis) {
-      throw new Error("AI returned an incomplete practice evaluation");
-    }
-    // The final score is calculated here, so model-provided totalScore cannot
-    // silently contradict the category scores shown to the student.
-    data.totalScore = Math.round(scoreKeys.reduce((sum, key) => sum + data.scores[key], 0) / scoreKeys.length);
+    const data = normalizePracticeResult(parseJSONResponse(responseText));
     console.log("[BACKEND] Successfully parsed Practice Analysis. Total Score:", data.totalScore);
 
     res.json(data);
@@ -755,7 +731,7 @@ app.post("/api/assessment/extract", async (req, res) => {
       [추출할 정보 안내]
       1. 제목 (title): 수행평가 명칭 (예: '과학 독서 감상문 작성', '체육 농구 레이업 슛 실기')
       2. 과목 (subject): 해당 수행평가 과목 (예: 국어, 영어, 수학, 과학 등)
-      3. 마감 기한 (dueDate): 명시된 제출 기한 또는 평가일 (예: '2026-07-05'). 만약 날짜가 명확하지 않고 '7월 첫째주' 등인 경우, 대략적인 해당 날짜 포맷팅 혹은 원래 텍스트를 기입하되 가능한 YYYY-MM-DD 형태로 변환해 주세요.
+      3. 마감 기한 (dueDate): 안내문에 연도·월·일이 명확히 쓰인 실제 날짜만 YYYY-MM-DD로 반환하세요. 연도 누락, 날짜 누락, 여러 후보, 주 단위나 상대적 표현은 추측하지 말고 빈 문자열을 반환하세요. 원문 날짜 표현은 dueDateText에 그대로 보존하세요. 현재 날짜나 오늘 날짜를 임의로 제출일로 채우지 마세요.
       4. 준비물 (supplies): 필요한 준비물들 (예: 교과서, 필기도구, 태블릿, 체육복 등)
       5. 평가 기준 (criteria): 어떤 기준으로 점수가 매겨지는지 핵심 가이드 요약 (예: 내용 구성 40점, 전달력 30점, 태도 30점 등)
       6. 제출 방법 (submissionMethod): 제출 방식 (예: 구글 클래스룸 업로드, 수업 시간 대면 발표, 보고서 수기 제출 등)
@@ -776,20 +752,18 @@ app.post("/api/assessment/extract", async (req, res) => {
         properties: {
           title: { type: "STRING", description: "수행평가 명칭" },
           subject: { type: "STRING", description: "과목 명칭" },
-          dueDate: { type: "STRING", description: "마감 기한 (YYYY-MM-DD)" },
+          dueDate: { type: "STRING", description: "명확한 연도·월·일 또는 미확인 빈 문자열" },
+          dueDateText: { type: "STRING", description: "안내문에 실제 적힌 날짜 원문. 없으면 빈 문자열" },
           supplies: { type: "STRING", description: "필요 준비물" },
           criteria: { type: "STRING", description: "평가 기준 및 배점 안내" },
           submissionMethod: { type: "STRING", description: "제출 방법 (예: 구글 클래스룸 업로드, 수업 시간 대면 발표 등)" },
           presentationTime: { type: "STRING", description: "발표 시간 (예: 3분 내외, 5분 이내, 또는 발표 없음 등)" }
         },
-        required: ["title", "subject", "dueDate", "supplies", "criteria", "submissionMethod", "presentationTime"]
+        required: ["title", "subject", "dueDate", "dueDateText", "supplies", "criteria", "submissionMethod", "presentationTime"]
       }
     });
 
-    const data = parseJSONResponse(responseText);
-    if (typeof data.title !== "string" || typeof data.subject !== "string" || typeof data.dueDate !== "string") {
-      throw new Error("수행평가 정보를 정확히 읽지 못했어요. 사진을 다시 선택해 주세요.");
-    }
+    const data = normalizeAssessmentExtraction(parseJSONResponse(responseText));
     if ((req as any).aiCacheHash) {
       try { await saveCachedAiResult((req as any).uid, (req as any).aiCacheHash, data); }
       catch (cacheError) { console.warn("[AI] Could not cache assessment result:", cacheError); }
@@ -998,28 +972,20 @@ app.post("/revenuecat/webhook", async (req, res) => {
 
 // AdMob rewarded callback: only a signed Google SSV request with an issued
 // short-lived nonce can create a credit. No client-reported ad completion is trusted.
-app.post("/api/ad/reward-session", async (req, res) => {
-  if (!quotaV6Enabled() || !process.env.ADMOB_REWARDED_AD_UNIT_ID) {
-    return res.status(503).json({ error: "광고 보상을 아직 사용할 수 없어요." });
-  }
-  try {
-    res.setHeader("Cache-Control", "no-store");
-    return res.json({ customData: await createAdRewardSession((req as any).uid) });
-  } catch (error) {
-    console.error("[AdReward] Session failed:", error);
-    return res.status(503).json({ error: "광고 연결을 준비하지 못했어요." });
-  }
-});
+app.get('/api/ad/status',adStatus);
+app.get('/api/ad/reward-session/:nonce',adSessionStatus);
+app.post('/api/ad/reward-session/:nonce/close',closeAdSession);
+app.post('/api/ad/reward-session',adSession);
 
 app.get("/admob/ssv", async (req, res) => {
-  if (!quotaV6Enabled()) return res.sendStatus(503);
+  if (!quotaV6Enabled()&&!creditsEnabled()) return res.sendStatus(503);
   try {
     const raw = req.originalUrl.split("?")[1] || "";
     await acceptAdMobCallback(raw);
     return res.sendStatus(200);
   } catch (error) {
     console.error("[AdReward] SSV rejected:", error);
-    return res.sendStatus(error instanceof Error && /unavailable|not configured/.test(error.message) ? 503 : 401);
+    return res.sendStatus(error instanceof Error && /unavailable|configured/i.test(error.message) ? 503 : 401);
   }
 });
 

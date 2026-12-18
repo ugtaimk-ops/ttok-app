@@ -1,4 +1,5 @@
 import {openTimerApp} from './services/timerLinkService';
+import {useAppOpenAds} from './hooks/useAppOpenAds';
 import {useTimerAccountLink} from './services/timerAccountLink';
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence, useMotionValue, useTransform } from "motion/react";
@@ -28,6 +29,7 @@ import KkorureukScreen from "./components/KkorureukScreen";
 import AssessmentScreen from "./components/AssessmentScreen";
 import PracticeScreen from "./components/PracticeScreen";
 import StudyScreen from "./components/AiChatScreen";
+import {clearChatAccountData} from './lib/chatPreferenceStorage';
 import ProfileScreen from "./components/ProfileScreen";
 import SettingsScreen from "./components/SettingsScreen";
 import BottomNavigationBar from "./components/BottomNavigationBar";
@@ -312,6 +314,7 @@ export default function App() {
   const [profileLoadedUid, setProfileLoadedUid] = useState<string | null>(null);
   const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
   const [profileRetry, setProfileRetry] = useState(0);
+  useAppOpenAds(!!authUser&&consentAccepted&&profileLoadedUid!==authUser.uid,authUser?.uid);
   const schedulesOwnerRef = useRef<string | null>(null);
   const todosOwnerRef = useRef<string | null>(null);
   const failedWrites = useRef(new Map<string, { uid: string; write: () => Promise<void> }>());
@@ -373,12 +376,12 @@ export default function App() {
         const response = await robustFetch("/api/usage/status");
         if (!response.ok) throw new Error(`Usage status ${response.status}`);
         const status = await response.json() as {
-          month: string; used: number; isPremium: boolean; quota?: UserProfile["aiQuota"]; credits?: UserProfile["aiCredits"];
+          month: string; used: number; isPremium: boolean; migrationRequired?:boolean; quota?: UserProfile["aiQuota"]; credits?: UserProfile["aiCredits"];
         };
         if (active) {
           shownMonth = status.month;
           setUser(prev => ({ ...prev, uid, aiUsageMonth: status.month,
-            aiUsageCount: status.used, isPremium: status.isPremium, aiQuota: status.quota, aiCredits: status.credits }));
+            aiUsageCount: status.used, isPremium: status.isPremium, aiQuota: status.quota, aiCredits: status.credits,creditMigrationRequired:status.migrationRequired }));
         }
       } catch (error) {
         console.warn("[Usage] Could not refresh account status:", error);
@@ -589,6 +592,7 @@ export default function App() {
   };
 
   const handleDeleteAccount = async () => {
+    const deletingUid=auth.currentUser?.uid;
     const response = await robustFetch("/api/account/delete", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -599,6 +603,9 @@ export default function App() {
       throw new Error(typeof data.error === "string" ? data.error : "계정을 삭제하지 못했어요.");
     }
     await handleLogout();
+    if(deletingUid) {
+      clearChatAccountData(localStorage,deletingUid);
+    }
     for (const key of ["ttok_user_profile", "ttok_schedules", "ttok_todos", "ttok_scripts",
       "ttok_practice_logs", "ttok_data_owner_uid", "ttok_onboarding_complete"]) {
       localStorage.removeItem(key);
@@ -757,6 +764,7 @@ export default function App() {
       className: entering ? `tab-panel-enter-${direction}` : "",
     };
   };
+
 
   // Still resolving the initial auth state on app startup
   if (authUser === undefined) {

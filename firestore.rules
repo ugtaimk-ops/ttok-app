@@ -109,6 +109,68 @@ service cloud.firestore {
       // Deleting this document would reset server-managed monthly quota.
       allow delete: if false;
 
+
+      function validChatMessage(m) {
+        return m is map && m.keys().hasOnly(['role', 'text'])
+          && m.role in ['user', 'assistant'] && m.text is string && m.text.size() <= 16000;
+      }
+      function validChatHistory() {
+        let d = request.resource.data;
+        let m = d.messages;
+        return d.keys().hasOnly(['title', 'messages', 'revision', 'updatedAt', 'deleted'])
+          && d.title is string && d.title.size() <= 60
+          && d.updatedAt is number && d.updatedAt >= 0
+          && d.deleted is bool && m is list && m.size() <= 40
+          && (m.size() <= 0 || validChatMessage(m[0]))
+          && (m.size() <= 1 || validChatMessage(m[1]))
+          && (m.size() <= 2 || validChatMessage(m[2]))
+          && (m.size() <= 3 || validChatMessage(m[3]))
+          && (m.size() <= 4 || validChatMessage(m[4]))
+          && (m.size() <= 5 || validChatMessage(m[5]))
+          && (m.size() <= 6 || validChatMessage(m[6]))
+          && (m.size() <= 7 || validChatMessage(m[7]))
+          && (m.size() <= 8 || validChatMessage(m[8]))
+          && (m.size() <= 9 || validChatMessage(m[9]))
+          && (m.size() <= 10 || validChatMessage(m[10]))
+          && (m.size() <= 11 || validChatMessage(m[11]))
+          && (m.size() <= 12 || validChatMessage(m[12]))
+          && (m.size() <= 13 || validChatMessage(m[13]))
+          && (m.size() <= 14 || validChatMessage(m[14]))
+          && (m.size() <= 15 || validChatMessage(m[15]))
+          && (m.size() <= 16 || validChatMessage(m[16]))
+          && (m.size() <= 17 || validChatMessage(m[17]))
+          && (m.size() <= 18 || validChatMessage(m[18]))
+          && (m.size() <= 19 || validChatMessage(m[19]))
+          && (m.size() <= 20 || validChatMessage(m[20]))
+          && (m.size() <= 21 || validChatMessage(m[21]))
+          && (m.size() <= 22 || validChatMessage(m[22]))
+          && (m.size() <= 23 || validChatMessage(m[23]))
+          && (m.size() <= 24 || validChatMessage(m[24]))
+          && (m.size() <= 25 || validChatMessage(m[25]))
+          && (m.size() <= 26 || validChatMessage(m[26]))
+          && (m.size() <= 27 || validChatMessage(m[27]))
+          && (m.size() <= 28 || validChatMessage(m[28]))
+          && (m.size() <= 29 || validChatMessage(m[29]))
+          && (m.size() <= 30 || validChatMessage(m[30]))
+          && (m.size() <= 31 || validChatMessage(m[31]))
+          && (m.size() <= 32 || validChatMessage(m[32]))
+          && (m.size() <= 33 || validChatMessage(m[33]))
+          && (m.size() <= 34 || validChatMessage(m[34]))
+          && (m.size() <= 35 || validChatMessage(m[35]))
+          && (m.size() <= 36 || validChatMessage(m[36]))
+          && (m.size() <= 37 || validChatMessage(m[37]))
+          && (m.size() <= 38 || validChatMessage(m[38]))
+          && (m.size() <= 39 || validChatMessage(m[39]));
+      }
+      match /chatConversations/{chatId} {
+        allow read: if sharedOwner(userId);
+        allow create: if sharedOwner(userId) && validChatHistory()
+          && request.resource.data.revision == 1;
+        allow update: if sharedOwner(userId) && validChatHistory()
+          && request.resource.data.revision == resource.data.revision + 1;
+        allow delete: if false;
+      }
+
       match /schedules/{scheduleId} {
         allow read, write: if isOwner(userId);
       }

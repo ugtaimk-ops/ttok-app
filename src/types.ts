@@ -1,5 +1,6 @@
 export interface UserProfile {
-  aiCredits?: {balance:number; plans:string[]; expiresAt:number|null};
+  creditMigrationRequired?: boolean;
+  aiCredits?: {balance:number; plans:string[]; expiresAt:number|null;nextGrantAt?:number|null;policyVersion?:number;verification?:string};
   name: string;
   school: string;
   schoolCode?: string;
@@ -77,15 +78,15 @@ export interface PracticeLog {
   id: string;
   topic: string;
   date: string;
-  totalScore: number;
+  totalScore: number | null;
   duration: number;
   scores: {
-    eye_contact: number;
-    voice: number;
-    pronunciation: number;
-    posture: number;
-    gestures: number;
-    expression: number;
+    eye_contact: number | null;
+    voice: number | null;
+    pronunciation: number | null;
+    posture: number | null;
+    gestures: number | null;
+    expression: number | null;
   };
   voiceAnalysis: {
     speed: string;
@@ -94,7 +95,7 @@ export interface PracticeLog {
     volume: string;
     pauses: string;
     anxiety: string;
-    fillerWordsCount: number;
+    fillerWordsCount: number | null;
     connectivity: string;
   };
   videoAnalysis: {

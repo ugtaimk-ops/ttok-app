@@ -1,8 +1,8 @@
+import AiNavigationIcon from './chat/AiNavigationIcon';
 import {
   Home,
   Calendar,
   Video,
-  BookOpen,
   Menu,
   Utensils,
   CalendarDays,
@@ -22,7 +22,7 @@ const tokTabs = [
   { id: "home", label: "홈", icon: Home },
   { id: "assessment", label: "수행평가", icon: Calendar },
   { id: "practice", label: "발표연습", icon: Video },
-  { id: "study", label: "공부", icon: BookOpen },
+  { id: "study", label: "똑 AI", icon: AiNavigationIcon },
   { id: "settings", label: "메뉴", icon: Menu },
 ];
 

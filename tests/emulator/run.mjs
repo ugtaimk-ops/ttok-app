@@ -1,0 +1,15 @@
+import {spawnSync} from 'node:child_process';
+import {existsSync,copyFileSync} from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=fileURLToPath(new URL('../../',import.meta.url));
+const security=path.resolve(root,'../ddok-shared/security');
+const cli=path.join(security,'node_modules/firebase-tools/lib/bin/firebase.js');
+copyFileSync(path.join(root,'firestore.rules'),path.join(root,'tests/emulator/firestore.rules'));
+if(!existsSync(cli))throw Error('Local test tooling missing. Install ddok-shared/security dependencies first; no production deployment is needed.');
+const java='C:/Program Files/Android/Android Studio/jbr';
+const env={...process.env,FIREBASE_EMULATORS_PATH:path.join(security,'.cache'),CI:'true'};
+if(!env.JAVA_HOME&&existsSync(`${java}/bin/java.exe`))env.JAVA_HOME=java;
+if(env.JAVA_HOME)env.PATH=`${env.JAVA_HOME}/bin${path.delimiter}${env.PATH}`;
+const result=spawnSync(process.execPath,[cli,'emulators:exec','--project','demo-ddok-shared','--only','firestore','--config','tests/emulator/firebase.json',`"${process.execPath}" --import tsx --test --test-concurrency=1 tests/emulator/credit-firestore.test.mjs`],{cwd:root,env,stdio:'inherit'});
+process.exit(result.status??1);

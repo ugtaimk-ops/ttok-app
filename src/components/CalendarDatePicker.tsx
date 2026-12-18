@@ -9,6 +9,7 @@ interface CalendarDatePickerProps {
   darkMode: boolean;
   className?: string;
   ariaLabel: string;
+  dialogZIndex?: number;
 }
 
 const toDate = (value: string) => {
@@ -21,7 +22,7 @@ const toDate = (value: string) => {
 
 const toValue = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
-export default function CalendarDatePicker({ value, onChange, darkMode, className, ariaLabel }: CalendarDatePickerProps) {
+export default function CalendarDatePicker({ value, onChange, darkMode, className, ariaLabel, dialogZIndex }: CalendarDatePickerProps) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState(() => toDate(value));
   useScreenBack(() => { setOpen(false); return true; }, open, 90);
@@ -39,7 +40,7 @@ export default function CalendarDatePicker({ value, onChange, darkMode, classNam
     <button type="button" aria-label={ariaLabel} onClick={openCalendar} className={className || "w-full h-12 px-4 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-left text-fluid-base flex items-center justify-between"}>
       <span>{value || "날짜 선택"}</span><Calendar size={18} className="text-brand shrink-0" />
     </button>
-    {open && createPortal(<div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4 safe-top" onMouseDown={event => { if (event.target === event.currentTarget) setOpen(false); }}>
+    {open && createPortal(<div data-tutorial-popup={dialogZIndex?true:undefined} style={dialogZIndex?{zIndex:dialogZIndex}:undefined} onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();setOpen(false);}}} className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4 safe-top" onMouseDown={event => { if (event.target === event.currentTarget) setOpen(false); }}>
       <div role="dialog" aria-modal="true" aria-label={ariaLabel} className={`w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[32px] border p-4 sm:p-6 shadow-2xl ${darkMode ? "bg-slate-900 border-slate-800" : "bg-white border-slate-100"}`}>
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/60">
           <div className="flex items-center gap-2"><Calendar className="text-brand" size={16} /><span className="text-sm font-extrabold">{ariaLabel}</span></div>

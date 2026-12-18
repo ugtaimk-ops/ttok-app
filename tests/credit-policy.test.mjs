@@ -13,18 +13,18 @@ const paid = (state, plan, period = "period_1") => grantPaidPeriod(state, {
 
 test("KST midnight resets the free allowance without carrying over leftovers", () => {
   const first = grantFreeDay(emptyCreditState(), now);
-  assert.equal(creditBalance(first, now), 500);
+  assert.equal(creditBalance(first, now), 1000);
   assert.equal(freeDayPeriod(now).id, "free:2026-11-19");
   const next = now + 1000;
   assert.equal(creditBalance(first, next), 0);
   const refreshed = grantFreeDay(first, next);
   assert.equal(freeDayPeriod(next).id, "free:2026-11-20");
-  assert.equal(creditBalance(refreshed, next), 500);
+  assert.equal(creditBalance(refreshed, next), 1000);
   assert.equal(grantFreeDay(refreshed, next), refreshed);
 });
 
 test("verified periods grant Basic, Pro, Max once and exclude daily free for paid users", () => {
-  for (const [plan, expected] of [["basic", 30000], ["pro", 100000], ["max", 300000]]) {
+  for (const [plan, expected] of [["basic", 50000], ["pro", 120000], ["max", 300000]]) {
     const state = paid(emptyCreditState(), plan);
     assert.equal(creditBalance(state, now), expected);
     assert.equal(paid(state, plan), state);
@@ -36,20 +36,20 @@ test("verified periods grant Basic, Pro, Max once and exclude daily free for pai
 test("Basic and Pro balances can add while a renewed period is a new grant", () => {
   const basic = paid(emptyCreditState(), "basic");
   const combined = paid(basic, "pro");
-  assert.equal(creditBalance(combined, now), 130000);
-  assert.equal(creditBalance(paid(combined, "pro", "period_2"), now), 230000);
+  assert.equal(creditBalance(combined, now), 170000);
+  assert.equal(creditBalance(paid(combined, "pro", "period_2"), now), 290000);
 });
 
 test("same request cannot reserve twice; failed call releases once", () => {
   const state = grantFreeDay(emptyCreditState(), now);
   const first = reserveCredits(state, id, 120, now);
   assert.equal(first.ok, true);
-  assert.equal(creditBalance(first.state, now), 380);
+  assert.equal(creditBalance(first.state, now), 880);
   const duplicate = reserveCredits(first.state, id, 120, now);
   assert.equal(duplicate.duplicate, true);
-  assert.equal(creditBalance(duplicate.state, now), 380);
+  assert.equal(creditBalance(duplicate.state, now), 880);
   const returned = releaseCredits(first.state, id, now);
-  assert.equal(creditBalance(returned, now), 500);
+  assert.equal(creditBalance(returned, now), 1000);
   assert.equal(releaseCredits(returned, id, now), returned);
   assert.equal(reserveCredits(returned, id, 120, now).duplicate, true);
 });
@@ -58,14 +58,14 @@ test("settlement refunds unused reserve and records unexpected overage", () => {
   const state = grantFreeDay(emptyCreditState(), now);
   const first = reserveCredits(state, id, 200, now).state;
   const settled = settleCredits(first, id, 75, now);
-  assert.equal(creditBalance(settled, now), 425);
+  assert.equal(creditBalance(settled, now), 925);
   assert.equal(settled.holds[id].allocations.reduce((sum, part) => sum + part.amount, 0), 75);
   assert.equal(settleCredits(settled, id, 75, now), settled);
   const second = reserveCredits(settled, "another_request_98765", 100, now).state;
-  const over = settleCredits(second, "another_request_98765", 500, now);
+  const over = settleCredits(second, "another_request_98765", 1000, now);
   assert.equal(creditBalance(over, now), 0);
   assert.equal(over.holds.another_request_98765.uncovered, 75);
-  assert.equal(over.holds.another_request_98765.allocations.reduce((sum, part) => sum + part.amount, 0), 425);
+  assert.equal(over.holds.another_request_98765.allocations.reduce((sum, part) => sum + part.amount, 0), 925);
 });
 
 test("expired grants never return to the usable balance after a late release", () => {

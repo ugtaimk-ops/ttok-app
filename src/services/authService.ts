@@ -1,3 +1,4 @@
+import {refreshVerifiedUser} from '../lib/refreshVerifiedUser';
 import {
   GoogleAuthProvider,
   signInWithPopup,
@@ -243,9 +244,9 @@ export const authService = {
    * the verification link.
    */
   async refreshEmailVerified(): Promise<boolean> {
-    if (!auth.currentUser) return false;
-    await auth.currentUser.reload();
-    return auth.currentUser.emailVerified;
+    const user=auth.currentUser;
+    if(!user)return false;
+    return refreshVerifiedUser(user,()=>auth.currentUser===user);
   },
 
   /**

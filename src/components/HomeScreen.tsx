@@ -1,3 +1,4 @@
+import ScheduleFields from './ScheduleFields';
 import BackButton from "./BackButton";
 import { useScreenBack } from "../lib/screenBack";
 import React, { useState, useEffect } from "react";
@@ -723,51 +724,7 @@ export default function HomeScreen({
                         </button>
                       </div>
 
-                      <input
-                        type="text"
-                        required
-                        value={newSchedTitle}
-                        onChange={(e) => setNewSchedTitle(e.target.value)}
-                        placeholder="스케줄 제목 (예: 영어 숙제하기)"
-                        className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl text-sm focus:outline-none"
-                      />
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          required
-                          value={newSchedSubject}
-                          onChange={(e) => setNewSchedSubject(e.target.value)}
-                          placeholder="과목 (예: 영어)"
-                          className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl text-sm focus:outline-none"
-                        />
-                        <input
-                          type="text"
-                          value={newSchedTimeInfo}
-                          onChange={(e) => setNewSchedTimeInfo(e.target.value)}
-                          placeholder="시간 (예: 오후 4:00)"
-                          className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl text-sm focus:outline-none"
-                        />
-                      </div>
-
-                      <div className="flex gap-2">
-                        <div className="flex-1">
-                          <GlassSelect
-                            value={newSchedType}
-                            onChange={(v) => setNewSchedType(v as "assessment" | "exam" | "study" | "homework")}
-                            options={SCHEDULE_TYPE_OPTIONS}
-                            darkMode={darkMode}
-                            placement="up"
-                            triggerClassName="w-full flex items-center justify-between gap-2 px-2.5 py-2 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl text-sm text-slate-600 dark:text-slate-300 cursor-pointer"
-                          />
-                        </div>
-                        <button data-ui="home-schedule-add-submit"
-                          type="submit"
-                          className="px-4 py-2 bg-brand text-white font-black rounded-xl text-sm cursor-pointer shadow-sm"
-                        >
-                          등록
-                        </button>
-                      </div>
+                      <ScheduleFields title={newSchedTitle} subject={newSchedSubject} time={newSchedTimeInfo} type={newSchedType} onTitle={setNewSchedTitle} onSubject={setNewSchedSubject} onTime={setNewSchedTimeInfo} onType={setNewSchedType} darkMode={darkMode}/>
                     </motion.form>
                   )}
                 </AnimatePresence>

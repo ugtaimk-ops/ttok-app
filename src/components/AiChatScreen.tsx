@@ -1,35 +1,84 @@
-import { Camera as CameraIcon, ImagePlus, Send, Sparkles, Square, Trash2, X, Copy, Loader2 } from 'lucide-react';
-import type { ScheduleItem, TodoItem } from '../types';
-import { modes, suggestions } from '../lib/chatModes';
-import { useStudyChat } from '../hooks/useStudyChat';
-type Props = { darkMode: boolean; isActive: boolean; initialHelperMode?: string; schedules?: ScheduleItem[]; todos?: TodoItem[] };
-export default function AiChatScreen({darkMode,isActive,schedules=[],todos=[]}:Props) {
-  const {messages,text,setText,photo,setPhoto,busy,error,setError,loadingPhoto,shareSchedule,setShareSchedule,mode,setMode,file,capture,end,attach,takePhoto,send,clearConversation,stop} = useStudyChat({isActive,schedules,todos});
-  const surface = darkMode ? 'bg-slate-900 text-slate-100 border-slate-700' : 'bg-white text-slate-900 border-slate-100';
-  return <section className="max-w-3xl mx-auto px-4 pt-5 pb-24 space-y-4">
-    <header className="flex items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-black flex items-center gap-2"><Sparkles className="text-blue-500" />똑 학습 코치</h1><p className="text-sm text-slate-500 mt-1">내 시험과 일정에 맞춰, 스스로 풀 수 있도록</p></div>
-      <button aria-label="대화 지우기" title="대화 지우기" disabled={busy} onClick={clearConversation} className="p-3 rounded-2xl hover:bg-slate-200/40"><Trash2 size={20} /></button>
-    </header>
-    <div className="grid grid-cols-4 gap-1 rounded-2xl p-1 bg-slate-400/10" role="group" aria-label="학습 방식">{modes.map(m => <button key={m.id} disabled={busy} aria-pressed={mode === m.id} onClick={() => setMode(m.id)} className={`rounded-xl py-3 text-xs font-bold ${mode === m.id ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-500'}`}>{m.label}</button>)}</div>
-    <div className={`rounded-2xl p-4 border ${surface}`}><label className="flex gap-3 items-center text-sm font-semibold"><input type="checkbox" checked={shareSchedule} disabled={busy} onChange={e => setShareSchedule(e.target.checked)} />내 일정으로 공부 계획 세우기</label><p className="text-xs text-slate-500 mt-2">켜면 앞으로의 일정 최대 15개와 미완료 할 일 최대 15개를 이번 질문에 함께 보내요. 이름·학교·계정 정보는 보내지 않아요.</p></div>
-    {!messages.length && <div className={`rounded-3xl border p-5 ${surface}`}><p className="font-bold mb-4">무엇을 도와줄까요?</p><div className="grid grid-cols-2 gap-2">{suggestions.map((s,i) => <button key={s} onClick={() => { setText(s); setMode(['coach','coach','hint','quiz'][i]); }} className="text-left text-sm rounded-2xl p-3 bg-blue-500/10 hover:bg-blue-500/20">{s}</button>)}</div></div>}
-    <div className="space-y-4" aria-live="polite">
-      {messages.map((m, i) => <article key={i} className={`rounded-3xl p-4 ${m.role === 'user' ? 'bg-blue-600 text-white ml-8' : `border mr-4 ${surface}`}`}><p className="text-xs font-bold opacity-60 mb-2">{m.role === 'user' ? '나' : '똑 AI'}</p><p className="whitespace-pre-wrap break-words leading-relaxed text-sm">{m.text}</p>{m.role === 'assistant' && <button aria-label="답변 복사" className="p-2 mt-2 text-slate-500" onClick={() => navigator.clipboard.writeText(m.text).catch(() => setError('복사할 수 없어요. 텍스트를 선택해 복사해 주세요.'))}><Copy size={15}/></button>}</article>)}
-      {busy && <p role="status" className="flex items-center gap-2 text-sm text-slate-500"><Loader2 size={18} className="animate-spin" />답변을 생각하고 있어요…</p>}
-      <div ref={end} />
-    </div>
-    <div className={`rounded-3xl border p-3 ${surface}`}>
-      {photo && <div className="relative w-20 mb-2"><img alt="첨부한 질문 사진" src={`data:${photo.mimeType};base64,${photo.base64}`} className="w-20 h-20 object-cover rounded-xl"/><button aria-label="사진 제거" onClick={() => setPhoto(null)} className="absolute right-0 top-0 bg-black/70 text-white rounded-full p-1"><X size={14}/></button></div>}
-      <textarea aria-label="AI에게 질문하기" placeholder="질문이나 학습 내용을 입력하세요" maxLength={4000} rows={3} value={text} disabled={busy} onChange={e => setText(e.target.value)} className="w-full bg-transparent resize-none outline-none text-sm p-2" />
-      <div className="flex items-center justify-between"><div className="flex gap-1"><button disabled={busy || loadingPhoto} aria-label="사진 선택" className="p-3" onClick={() => file.current?.click()}><ImagePlus size={20}/></button><button disabled={busy || loadingPhoto} aria-label="사진 촬영" className="p-3" onClick={takePhoto}><CameraIcon size={20}/></button></div>
-        {busy ? <button aria-label="답변 중단" onClick={stop} className="rounded-2xl bg-slate-200 text-slate-800 p-3"><Square size={18}/></button> : <button aria-label="질문 보내기" disabled={loadingPhoto || (!text.trim() && !photo)} onClick={send} className="rounded-2xl bg-blue-600 text-white p-3 disabled:opacity-40"><Send size={20}/></button>}
+import {useEffect,useRef,useState} from 'react';
+import {ArrowDown,Check,Copy,Menu,SquarePen,MoreHorizontal,SlidersHorizontal,Trash2,X} from 'lucide-react';
+import ChatPromptCards from './chat/ChatPromptCards';
+import ChatPersonalizationDialog from './chat/ChatPersonalizationDialog';
+import ChatComposer from './chat/ChatComposer';
+import RewardCreditsPanel from './RewardCreditsPanel';
+import {useScreenBack} from '../lib/screenBack';
+import type {ScheduleItem,TodoItem} from '../types';
+import {useStudyChat} from '../hooks/useStudyChat';
+import './chat/chat.css';
+import aiLogo from '../assets/ddok-ai-logo.png';
+import ChatHistory from './chat/ChatHistory';
+
+type Props={darkMode:boolean;isActive:boolean;initialHelperMode?:string;schedules?:ScheduleItem[];todos?:TodoItem[]};
+export default function AiChatScreen({darkMode,isActive,schedules=[],todos=[]}:Props){
+  const chat=useStudyChat({isActive,schedules,todos});
+  const {messages,text,setText,busy,error,setError,shareSchedule,setShareSchedule,preferences,updatePreferences,resetPreferences,end,clearConversation}=chat;
+  const [personal,setPersonal]=useState(false),[menuOpen,setMenuOpen]=useState(false),[suggest,setSuggest]=useState(false);
+  const [historyOpen,setHistoryOpen]=useState(false);
+  const historyButton=useRef<HTMLButtonElement>(null);
+  useScreenBack(()=>{setHistoryOpen(false);return true;},isActive&&historyOpen,95);
+  useEffect(()=>{setHistoryOpen(false);},[chat.uid,isActive]);
+  const [copied,setCopied]=useState<number|null>(null);
+  const [away,setAway]=useState(false);
+  const input=useRef<HTMLTextAreaElement>(null);
+  const menu=useRef<HTMLDivElement>(null),copyTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  useScreenBack(()=>{setMenuOpen(false);return true;},isActive&&menuOpen,90);
+  useEffect(()=>{if(!isActive){setMenuOpen(false);setPersonal(false);}},[isActive]);
+  useEffect(()=>()=>{if(copyTimer.current)clearTimeout(copyTimer.current);},[]);
+  useEffect(()=>{if(!menuOpen)return;const close=(e:PointerEvent)=>{if(!menu.current?.contains(e.target as Node))setMenuOpen(false);};document.addEventListener('pointerdown',close);return()=>document.removeEventListener('pointerdown',close);},[menuOpen]);
+  useEffect(()=>{
+    const thread=end.current?.parentElement;
+    if(!thread||!isActive)return;
+    const update=()=>setAway(thread.scrollHeight-thread.clientHeight-thread.scrollTop>90);
+    const observer=new ResizeObserver(update);
+    observer.observe(thread);
+    thread.addEventListener('scroll',update,{passive:true});
+    return ()=>{observer.disconnect();thread.removeEventListener('scroll',update);};
+  },[end,isActive]);
+  async function copy(value:string,index:number){try{await navigator.clipboard.writeText(value);setCopied(index);if(copyTimer.current)clearTimeout(copyTimer.current);copyTimer.current=setTimeout(()=>setCopied(null),1800);}catch{setError('복사할 수 없어요. 답변을 길게 눌러 복사해 주세요.');}}
+  return <section className={`ddok-chat ${darkMode?'ddok-chat-dark':''}`} aria-label="똑 AI 대화">
+    <header className="ddok-chat-header"><button className="ddok-chat-icon" ref={historyButton} aria-label="이전 대화 목록" aria-expanded={historyOpen} onClick={()=>setHistoryOpen(true)}><Menu size={22}/></button>
+      <h1>똑 AI</h1>
+      <div className="ddok-chat-header-actions"><button className="ddok-chat-icon" aria-label="새 채팅" onClick={()=>chat.openConversation(null)}><SquarePen size={21}/></button><div className="ddok-chat-menu-anchor" ref={menu} onKeyDown={e=>{if(e.key==='Escape'){setMenuOpen(false);menu.current?.querySelector('button')?.focus();}}}>
+        <button className="ddok-chat-icon" aria-label="대화 메뉴" aria-expanded={menuOpen} aria-controls="ddok-chat-options" onClick={()=>setMenuOpen(v=>!v)}><MoreHorizontal size={23}/></button>
+        {menuOpen&&<div id="ddok-chat-options" className="ddok-chat-popover" role="region" aria-label="대화 설정">
+
+          <button disabled={busy} onClick={()=>{setMenuOpen(false);setPersonal(true);}}><SlidersHorizontal size={18}/>AI 개인화 설정</button><label className="ddok-chat-share"><input type="checkbox" checked={shareSchedule} disabled={busy} onChange={e=>setShareSchedule(e.target.checked)}/><span>내 일정 함께 보내기<small>일정·할 일 각 15개까지 AI에 전송해요.</small></span></label>
+          <button disabled={busy||!messages.length} onClick={()=>{setMenuOpen(false);clearConversation();}}><Trash2 size={18}/>대화 지우기</button><p>같은 계정의 기기에서 이어서 대화해요.</p>
+        </div>}
       </div>
-      {loadingPhoto && <p className="text-xs text-slate-500">사진을 준비하고 있어요…</p>}
-      <input type="file" accept="image/*" ref={file} hidden onChange={e => { void attach(e.target.files?.[0]); e.target.value = ''; }}/>
-      <input type="file" accept="image/*" capture="environment" ref={capture} hidden onChange={e => { void attach(e.target.files?.[0]); e.target.value = ''; }}/>
+    </div></header>
+    {historyOpen&&<ChatHistory chat={chat} onClose={()=>{setHistoryOpen(false);historyButton.current?.focus();}}/>}
+    <div className="ddok-chat-viewport">
+    <div className="ddok-chat-thread" role="log" aria-label="대화 내용" aria-live="polite" aria-busy={busy}>
+      {!messages.length&&!busy&&<div className="ddok-chat-welcome"><img className="ddok-chat-ai-logo" src={aiLogo} alt="똑 AI" width="90" height="90"/><h2>무엇을 도와줄까?</h2></div>}
+      {messages.map((m,i)=><article key={i} className={`ddok-chat-message ddok-chat-message-${m.role}`} aria-label={m.role==='user'?'내 질문':'똑 AI 답변'}>{m.role==='user'?<p>{m.text}</p>:<Answer text={m.text}/>}{m.role==='assistant'&&<button className="ddok-chat-copy" aria-label="답변 복사" onClick={()=>void copy(m.text,i)}>{copied===i?<><Check size={17}/>복사했어요</>:<Copy size={17}/>}</button>}</article>)}
+      {busy&&<><article className="ddok-chat-message ddok-chat-message-user"><p>{chat.photo?'[사진 첨부] ':''}{text.trim()||'사진 속 문제를 읽고 단계별로 풀어 줘.'}</p></article><p className="ddok-chat-thinking" role="status"><span/>질문을 살펴보고 있어요</p></>}
+      <div ref={end}/>
     </div>
-    {error && <p role="alert" className="text-sm text-rose-500">{error}</p>}
-    <p className="text-xs text-slate-500">AI 답변은 틀릴 수 있어요. 질문과 사진은 AI 서버로 전송되며, 대화 기록은 이 기기에 저장돼요. 요청마다 크레딧이 사용돼요.</p>
+    {away&&messages.length>0&&<button className="ddok-chat-jump ddok-chat-icon" aria-label="최신 메시지로 이동" onClick={()=>{const t=end.current?.parentElement;if(t)t.scrollTop=t.scrollHeight;}}><ArrowDown size={19}/></button>}
+    </div>
+    <footer className="ddok-chat-footer">
+      {chat.syncError&&<p className="ddok-chat-sync-warning" role="status">대화를 기기에 보관 중이에요. 서버 동기화에 실패해 연결과 권한을 확인해야 해요.</p>}
+      {(shareSchedule||preferences.enabled)&&<div className="ddok-chat-context">{shareSchedule&&<button disabled={busy} onClick={()=>setShareSchedule(false)}>일정 참고 중<X size={12}/></button>}{preferences.enabled&&<button disabled={busy} onClick={()=>setPersonal(true)}>개인화 사용 중<SlidersHorizontal size={12}/></button>}</div>}
+      {!!messages.length&&!busy&&!text&&!chat.photo&&<button className="ddok-chat-suggestions-toggle" aria-expanded={suggest} onClick={()=>setSuggest(v=>!v)}>{suggest?'추천 질문 접기':'추천 질문 보기'}</button>}
+      {(!messages.length||suggest)&&!busy&&!text&&!chat.photo&&<ChatPromptCards disabled={busy} onSelect={value=>{setText(value);setSuggest(false);input.current?.focus();}}/>}
+      {error&&<div className="ddok-chat-error" role="alert"><p>{error}</p><button aria-label="오류 안내 닫기" onClick={()=>setError('')}><X size={16}/></button></div>}
+      {chat.creditBlocked&&<div className="max-h-56 overflow-y-auto mb-2"><RewardCreditsPanel uid={chat.uid||undefined} continueAnswer onConfirmed={chat.resumeAfterReward}/></div>}
+      <ChatComposer textarea={input} chat={chat} isActive={isActive}/>
+      <p className="ddok-chat-notice">질문·사진은 AI에 전송돼요 · 크레딧 사용 · 답변 확인 필수</p>
+    </footer>
+    {personal&&<ChatPersonalizationDialog value={preferences} onChange={updatePreferences} onReset={resetPreferences} onClose={()=>setPersonal(false)} darkMode={darkMode}/>}
   </section>;
+}
+
+// Render a small text-only subset. Never insert model HTML or fetch remote images.
+function Answer({text}:{text:string}){
+  return <div className="ddok-chat-answer">{text.split(/\r?\n/).map((line,i)=>{
+    const heading=/^#{1,4}\s+/.test(line);
+    const content=line.replace(/^#{1,4}\s+/,'').replace(/^[-*] /,'• ');
+    return <div key={i} className={heading?'answer-heading':undefined}>{content.split(/(\*\*[^*]+\*\*)/g).map((part,j)=>j%2?<strong key={j}>{part.slice(2,-2)}</strong>:part)}</div>;
+  })}</div>;
 }

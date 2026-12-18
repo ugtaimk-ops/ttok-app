@@ -13,9 +13,12 @@
     "test:security": "node --test tests/api-auth.test.mjs",
     "ui:map": "node scripts/ui-map.cjs",
     "cap:sync": "cap sync",
-    "cap:add-android": "cap add android"
+    "cap:add-android": "cap add android",
+    "test": "node --import tsx --test tests/*.test.mjs tests/*.test.ts",
+    "test:credits:emulator": "node tests/emulator/run.mjs"
   },
   "dependencies": {
+    "@capacitor-community/admob": "8.5.1",
     "@capacitor-firebase/authentication": "^8.3.0",
     "@capacitor/app": "^8.1.2",
     "@capacitor/app-launcher": "^8.0.1",
@@ -51,7 +54,13 @@
     "vite": "^6.2.3"
   },
   "overrides": {
-    "@grpc/grpc-js": "^1.14.6"
+    "@grpc/grpc-js": "^1.14.6",
+    "google-gax@5": {
+      "rimraf": "^6.1.5"
+    },
+    "@capacitor/cli": {
+      "tar": "^8.1.9"
+    }
   },
   "devDependencies": {
     "@capacitor/android": "^8.4.1",

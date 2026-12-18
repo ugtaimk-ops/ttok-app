@@ -40,7 +40,7 @@ export default function TermsConsentScreen({ darkMode, onAgree, onLogout }: Term
         <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
           <label className="flex items-start gap-2 text-sm font-semibold cursor-pointer">
             <input type="checkbox" checked={agreed} onChange={event => setAgreed(event.target.checked)} className="mt-1" />
-            <span>이용약관을 읽었으며, 발표 연습 영상·음성의 AI 분석 처리를 포함한 내용에 동의합니다.</span>
+            <span>이용약관을 읽었으며, 채팅·사진·성적표·발표 영상·음성의 Google Gemini 전송 및 계정 대화 동기화에 관한 내용을 확인하고 동의합니다.</span>
           </label>
           {error && <p role="alert" className="text-xs text-rose-500 font-semibold">{error}</p>}
           <button data-ui="terms-agree" type="button" onClick={handleAgree} disabled={!agreed || saving} className="w-full h-11 bg-brand text-white font-bold rounded-xl disabled:opacity-50 flex items-center justify-center gap-2">

@@ -28,3 +28,30 @@ services:
         sync: false
       - key: MONETIZATION_V6_ENABLED
         sync: false
+      # Disabled until the operator confirms prices, product mapping and ad policy.
+      - key: MONETIZATION_V7_ENABLED
+        sync: false
+      - key: CREDIT_GEMINI_MODEL
+        sync: false
+      - key: CREDIT_MODEL_RATES_JSON
+        sync: false
+      - key: CREDIT_PRODUCT_MAP_JSON
+        sync: false
+      - key: AD_CREDITS_ENABLED
+        sync: false
+      - key: AD_APP_OPEN_ENABLED
+        sync: false
+      - key: AD_AUDIENCE_POLICY
+        sync: false
+      - key: AD_FAMILIES_APPROVED
+        sync: false
+      - key: AD_REWARD_EXPIRY
+        sync: false
+      - key: ADMOB_REWARDED_AD_UNIT_ID
+        sync: false
+      - key: ADMOB_REWARDED_AD_UNIT_ID_IOS
+        sync: false
+      - key: ADMOB_APP_OPEN_AD_UNIT_ID
+        sync: false
+      - key: ADMOB_APP_OPEN_AD_UNIT_ID_IOS
+        sync: false

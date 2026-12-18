@@ -194,7 +194,7 @@ export async function pruneExpiredServerData(): Promise<void> {
   const now = Date.now();
   for (const [query, field, deadline] of [
     [db.collection("deletedAccounts"), "expiresAt", now],
-    [db.collection("adRewardSessions"), "expiresAt", now],
+    [db.collection("adRewardSessions"), "expiresAt", now-7*24*60*60*1000],
     [db.collectionGroup("aiResultCache"), "expiresAt", now],
     [db.collectionGroup("items"), "createdAt", now - 30 * 24 * 60 * 60 * 1000],
   ] as const) {

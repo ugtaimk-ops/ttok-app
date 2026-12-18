@@ -15,7 +15,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22.11.0'
+          node-version: '22.22.0'
 
       - name: Install Dependencies
         run: npm ci
@@ -41,7 +41,7 @@ jobs:
 
       - name: Verify API authorization
         # Keep the authentication boundary checked on every signed release.
-        run: npm run test:security
+        run: npm test
 
       - name: Sync Capacitor Android
         run: npx cap sync android

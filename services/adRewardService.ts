@@ -1,13 +1,17 @@
 import { createHash, randomBytes, verify } from "node:crypto";
 import { getAdminFirestore } from "./usageService";
 import { emptyState, grantAdReward, type QuotaState } from "./entitlements";
+import {applyAdCreditReward} from './adCreditStore';
+import {AD_POLICY} from '../shared/adPolicy';
 
 const KEYS_URL = "https://www.gstatic.com/admob/reward/verifier-keys.json";
 let cachedKeys: Map<string, string> | null = null;
 let keysExpireAt = 0;
+let keysFetchedAt=0;
 let keysInFlight: Promise<Map<string, string>> | null = null;
 
-async function getKeys(): Promise<Map<string, string>> {
+async function getKeys(force=false): Promise<Map<string, string>> {
+  if(force&&Date.now()-keysFetchedAt>=60_000){cachedKeys=null;keysExpireAt=0;}
   if (cachedKeys && Date.now() < keysExpireAt) return cachedKeys;
   if (!keysInFlight) keysInFlight = (async () => {
     const response = await fetch(KEYS_URL, { signal: AbortSignal.timeout(8000) });
@@ -17,6 +21,7 @@ async function getKeys(): Promise<Map<string, string>> {
       .map((k) => [String(k.keyId), k.pem]));
     if (!keys.size) throw new Error("AdMob verification keys are empty");
     cachedKeys = keys;
+    keysFetchedAt=Date.now();
     keysExpireAt = Date.now() + 12 * 60 * 60 * 1000;
     return keys;
   })().finally(() => { keysInFlight = null; });
@@ -36,6 +41,20 @@ export function verifyAdMobCallback(rawQuery: string, keys: Map<string, string>)
   return new URLSearchParams(signedPart);
 }
 
+// SSV may send the numeric network unit ID while the SDK needs the full ID.
+export function validatedAdMobReward(rawQuery:string,keys:Map<string,string>,units:string[],now=Date.now()){
+  const params=verifyAdMobCallback(rawQuery,keys);
+  for(const key of ['transaction_id','custom_data','timestamp','ad_unit','reward_item','reward_amount'])
+    if(params.getAll(key).length!==1)throw Error('Duplicate or missing AdMob claim');
+  const rawUnit=params.get('ad_unit')||'';
+  const unit=units.find(id=>rawUnit===id||(/^ca-app-pub-\d+\/\d+$/.test(id)&&rawUnit===id.split('/')[1]));
+  const txId=params.get('transaction_id')||'',nonce=params.get('custom_data')||'',timestamp=Number(params.get('timestamp'));
+  if(!unit||!/^[A-Za-z0-9_-]{16,256}$/.test(txId)||!/^[A-Za-z0-9_-]{32}$/.test(nonce)
+    ||params.get('reward_item')!=='ai_credit'||!['1',String(AD_POLICY.rewardCredits)].includes(params.get('reward_amount')||'')||!Number.isSafeInteger(timestamp)
+    ||timestamp>now+300_000||now-timestamp>7*86400_000)throw Error('Invalid AdMob reward claims');
+  return {params,txId,nonce,timestamp,unit};
+}
+
 export async function createAdRewardSession(uid: string): Promise<string> {
   const nonce = randomBytes(24).toString("base64url");
   const now = Date.now();
@@ -45,15 +64,22 @@ export async function createAdRewardSession(uid: string): Promise<string> {
 }
 
 export async function acceptAdMobCallback(rawQuery: string): Promise<"granted" | "duplicate" | "daily-cap"> {
-  const expectedUnit = process.env.ADMOB_REWARDED_AD_UNIT_ID;
-  if (!expectedUnit) throw new Error("AdMob reward unit is not configured");
-  const params = verifyAdMobCallback(rawQuery, await getKeys());
-  const txId = params.get("transaction_id") || "";
-  const nonce = params.get("custom_data") || "";
-  const timestamp = Number(params.get("timestamp"));
-  const now = Date.now();
+  const expectedUnits=[process.env.ADMOB_REWARDED_AD_UNIT_ID,process.env.ADMOB_REWARDED_AD_UNIT_ID_IOS].filter(Boolean);
+  if (!expectedUnits.length) throw new Error("AdMob reward unit is not configured");
+  let keys=await getKeys();
+  const keyId=rawQuery.match(/&key_id=(\d+)$/)?.[1];
+  if(keyId&&!keys.has(keyId)){keys=await getKeys(true);if(!keys.has(keyId))throw Error('AdMob verification key unavailable');}
+  const now=Date.now();
+  const {params,txId,nonce,timestamp,unit:expectedUnit}=validatedAdMobReward(rawQuery,keys,expectedUnits as string[],now);
+  if(params.get('reward_amount')===String(AD_POLICY.rewardCredits)){
+    if(process.env.AD_CREDITS_ENABLED!=='true')throw Error('AdMob credits not configured');
+    if(!/^[A-Za-z0-9_-]{16,256}$/.test(txId)||!/^[A-Za-z0-9_-]{32}$/.test(nonce)||params.get('reward_item')!=='ai_credit'||!Number.isSafeInteger(timestamp)||timestamp>now+300_000||now-timestamp>7*86400_000)throw Error('Invalid AdMob reward claims');
+    return applyAdCreditReward(getAdminFirestore(),{txId,nonce,unit:expectedUnit,timestamp},process.env.AD_REWARD_EXPIRY,now);
+  }
+  // Only callbacks for previously issued v6 sessions retain the old accounting.
+  if(process.env.MONETIZATION_V6_ENABLED!=='true')throw Error('Legacy AdMob rewards disabled');
   if (!/^[a-fA-F0-9]{16,128}$/.test(txId) || !/^[A-Za-z0-9_-]{32}$/.test(nonce) ||
-      params.get("ad_unit") !== expectedUnit || params.get("reward_item") !== "ai_credit" ||
+      params.get("reward_item") !== "ai_credit" ||
       params.get("reward_amount") !== "1" || !Number.isFinite(timestamp) || Math.abs(now - timestamp) > 15 * 60_000) {
     throw new Error("Invalid AdMob reward claims");
   }
@@ -64,7 +90,7 @@ export async function acceptAdMobCallback(rawQuery: string): Promise<"granted" |
     if ((await tx.get(transactionRef)).exists) return "duplicate";
     const session = await tx.get(sessionRef);
     const info = session.data();
-    if (!session.exists || info?.consumed || info?.expiresAt <= now || typeof info?.uid !== "string") {
+    if (!session.exists || info?.policy==='credits-v1' || info?.consumed || info?.expiresAt <= now || typeof info?.uid !== "string") {
       throw new Error("AdMob session expired");
     }
     const uid = info.uid;

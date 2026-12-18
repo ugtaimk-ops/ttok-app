@@ -23,6 +23,8 @@ import { motion, AnimatePresence } from "motion/react";
 import ExamPlanner from "./ExamPlanner";
 import CalendarDatePicker from "./CalendarDatePicker";
 import { prepareAiImage } from "../lib/prepareAiImage";
+import { isRealDate, normalizeAssessmentExtraction, requireConfirmedAssessmentDate } from "../../services/assessmentValidation";
+import type { AssessmentExtraction } from "../../services/assessmentValidation";
 
 type AssessmentMode = "list" | "direct" | "photo" | "planner";
 
@@ -109,7 +111,7 @@ export default function AssessmentScreen({
   };
 
   const handleSaveEdit = () => {
-    if (!editingItem || !editSubject.trim() || !editTitle.trim() || !editDate.trim()) return;
+    if (!editingItem || !editSubject.trim() || !editTitle.trim() || !isRealDate(editDate)) return;
     onUpdateSchedule({
       ...editingItem,
       subject: editSubject,
@@ -136,13 +138,14 @@ export default function AssessmentScreen({
   // Photo Input State
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
-  const [scanResult, setScanResult] = useState<any | null>(null);
+  const [scanResult, setScanResult] = useState<AssessmentExtraction | null>(null);
+  const [scanDateConfirmed, setScanDateConfirmed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Direct Input Submit Handler
   const handleDirectSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !subject.trim() || !dueDate) return;
+    if (!title.trim() || !subject.trim() || !isRealDate(dueDate)) return;
 
     onAddSchedule({
       title,
@@ -175,6 +178,7 @@ export default function AssessmentScreen({
     setIsAnalyzing(true);
     setAnalysisError(null);
     setScanResult(null);
+    setScanDateConfirmed(false);
 
     try {
       const res = await robustFetch("/api/assessment/extract", {
@@ -196,7 +200,7 @@ export default function AssessmentScreen({
       }
 
       const data = await res.json();
-      setScanResult(data);
+      setScanResult(normalizeAssessmentExtraction(data));
     } catch (err: any) {
       console.error(err);
       const is429 = err.message?.includes("RESOURCE_EXHAUSTED_429") || 
@@ -238,8 +242,16 @@ export default function AssessmentScreen({
   const handleSaveScannedResult = () => {
     if (!scanResult) return;
 
-    const todayStr = getTodayDateString();
-    const finalDueDate = scanResult.dueDate || todayStr;
+    let finalDueDate: string;
+    try {
+      finalDueDate = requireConfirmedAssessmentDate(scanResult.dueDate, scanDateConfirmed);
+      if (!scanResult.title.trim() || !scanResult.subject.trim()) {
+        throw new Error("과목과 수행평가 제목을 입력해 주세요.");
+      }
+    } catch (err) {
+      setAnalysisError(err instanceof Error ? err.message : "제출 날짜를 확인해 주세요.");
+      return;
+    }
 
     onAddSchedule({
       title: scanResult.title,
@@ -247,6 +259,8 @@ export default function AssessmentScreen({
       date: finalDueDate,
       supplies: scanResult.supplies,
       dueDate: finalDueDate,
+      // Additive provenance: retain uncertain source text after manual correction.
+      ...{ dueDateText: scanResult.dueDateText },
       criteria: scanResult.criteria,
       submissionMethod: scanResult.submissionMethod,
       presentationTime: scanResult.presentationTime,
@@ -666,11 +680,27 @@ export default function AssessmentScreen({
                       <span className="text-fluid-xs text-slate-400 font-bold block mb-1">제출 마감일 (자동 알림 생성)</span>
                       <CalendarDatePicker
                         value={scanResult.dueDate}
-                        onChange={(date) => setScanResult({ ...scanResult, dueDate: date })}
+                        onChange={(date) => {
+                          setScanResult({ ...scanResult, dueDate: date });
+                          setScanDateConfirmed(false);
+                          setAnalysisError(null);
+                        }}
                         darkMode={darkMode}
                         ariaLabel="제출 마감일"
                         className="w-full h-12 px-4 bg-slate-50 dark:bg-slate-955 border border-slate-200 dark:border-slate-800 rounded-xl text-fluid-base focus:outline-none focus:ring-2 focus:ring-brand text-slate-800 dark:text-slate-100 transition-all"
                       />
+                      <p className="mt-2 text-fluid-xs text-slate-500 whitespace-pre-wrap break-words">
+                        추출된 날짜 원문: {scanResult.dueDateText || "날짜 정보 없음"}
+                      </p>
+                      <p className="mt-1 text-fluid-xs text-slate-500">
+                        연도가 없거나 불확실한 날짜는 자동으로 정하지 않아요. 원문을 확인하고 연도를 포함한 제출 날짜를 선택해 주세요.
+                      </p>
+                      <label className="mt-2 flex items-center gap-2 text-fluid-xs text-slate-600 dark:text-slate-300">
+                        <input type="checkbox" checked={scanDateConfirmed}
+                          disabled={!isRealDate(scanResult.dueDate)}
+                          onChange={(e) => { setScanDateConfirmed(e.target.checked); setAnalysisError(null); }} />
+                        연도·월·일을 직접 확인했습니다
+                      </label>
                     </div>
                     <div>
                       <span className="text-fluid-xs text-slate-400 font-bold block mb-1">발표 소요 시간</span>
@@ -730,7 +760,8 @@ export default function AssessmentScreen({
                   <button data-ui="assessment-scan-save"
                     type="button"
                     onClick={handleSaveScannedResult}
-                    className="flex-2 h-12 bg-brand hover:bg-brand-dark text-white text-fluid-base font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer active:scale-98 transition-all shadow-md shadow-brand/15"
+                    disabled={!scanDateConfirmed || !isRealDate(scanResult.dueDate) || !scanResult.title.trim() || !scanResult.subject.trim()}
+                    className="flex-2 h-12 bg-brand hover:bg-brand-dark text-white text-fluid-base font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer active:scale-98 transition-all shadow-md shadow-brand/15 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Check size={16} /> 캘린더 및 알림 자동 등록 완료
                   </button>

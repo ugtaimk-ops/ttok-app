@@ -1,3 +1,4 @@
+import {parseNeisMeals} from '../../shared/mealResponse';
 import React, { useState, useEffect, useRef } from "react";
 import { UserProfile } from "../types";
 import { getApiUrl, robustFetch, logFetchFailure } from "../lib/api";
@@ -204,7 +205,7 @@ export default function KkorureukScreen({ user, onUpdateUser, darkMode, activeTa
 
     try {
       // 5. fetch() detailed error handling
-      const response = await fetch(directUrl, { method: "GET" });
+      const response = await fetch(directUrl, { method: "GET", signal: AbortSignal.timeout(8000) });
       
       // 6. Log response status
       console.log(`[NEIS Debug] Direct Response Status: ${response.status} ${response.statusText}`);
@@ -227,32 +228,7 @@ export default function KkorureukScreen({ user, onUpdateUser, darkMode, activeTa
 
       const data = JSON.parse(responseText);
 
-      // Check if NEIS returned a known result code
-      if (data.RESULT) {
-        if (data.RESULT.CODE === "INFO-200") {
-          console.log(`[NEIS Debug] NEIS returned INFO-200 (No meal data for this date). Returning empty array.`);
-          return [];
-        }
-        if (data.RESULT.CODE !== "INFO-000") {
-          throw new Error(`[API Error] NEIS response error: ${data.RESULT.CODE} - ${data.RESULT.MESSAGE}`);
-        }
-      }
-
-      // Map response to standard MealItem[]
-      if (data.mealServiceDietInfo && data.mealServiceDietInfo[1] && data.mealServiceDietInfo[1].row) {
-        const meals = data.mealServiceDietInfo[1].row.map((item: any) => ({
-          mealType: item.MMEAL_SC_NM,
-          date: item.MLSV_YMD,
-          menu: item.DDISH_NM,
-          calories: item.CAL_INFO,
-          nutrition: item.NTR_INFO,
-          origin: item.ORPLC_INFO
-        }));
-        console.log(`[NEIS Debug] Successfully mapped ${meals.length} meals from direct NEIS response.`);
-        return meals;
-      }
-
-      return [];
+      return parseNeisMeals(data);
     } catch (directError: any) {
       // 7. Distinguish network/CORS errors and fallback to Express proxy server
       console.warn(`[NEIS Debug] Direct fetch failed or CORS issue encountered. Falling back to Express Proxy server...`);
@@ -506,6 +482,7 @@ export default function KkorureukScreen({ user, onUpdateUser, darkMode, activeTa
           <h2 className="text-2xl font-black tracking-tight-sf text-slate-800 dark:text-slate-100">
             {currentSchool ? currentSchool.schoolName : "학교 설정에서 학교를 등록해 주세요"}
           </h2>
+          {meals.length>0&&!mealError&&<p className="mt-2 text-xs text-slate-500">데이터 출처: NEIS · 학교가 제공한 급식 정보예요.</p>}
         </div>
 
         {/* Apple Calendar-style Date Selector */}
@@ -733,6 +710,7 @@ export default function KkorureukScreen({ user, onUpdateUser, darkMode, activeTa
             <h2 className="text-fluid-xl font-black tracking-tight-sf">
               {mondayLabel} ~ {fridayLabel}
             </h2>
+            {weeklyMeals.length>0&&!weeklyError&&<p className="mt-2 text-xs text-slate-500">데이터 출처: NEIS</p>}
           </div>
 
           <div className="flex gap-2.5 select-none flex-wrap justify-center w-full sm:w-auto">

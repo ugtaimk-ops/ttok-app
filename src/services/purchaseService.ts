@@ -1,3 +1,4 @@
+import { LEGACY_PLUS_PRODUCTS } from '../../shared/creditPlans';
 import { Purchases } from "@revenuecat/purchases-capacitor";
 import type { CustomerInfo, PurchasesStoreProduct } from "@revenuecat/purchases-capacitor";
 import { Browser } from "@capacitor/browser";
@@ -44,7 +45,7 @@ export const purchaseService = {
     } catch (error) {
       console.warn("[purchaseService] v6 offering lookup failed:", describePurchaseError(error));
     }
-    if (Object.values(V6_PRODUCT_IDS).some((id) => !products.some((p) => p.identifier === id || p.identifier.startsWith(`${id}:`)))) {
+    if (Object.values(V6_PRODUCT_IDS).filter(id=>!LEGACY_PLUS_PRODUCTS.includes(id as any)).some((id) => !products.some((p) => p.identifier === id || p.identifier.startsWith(`${id}:`)))) {
       try {
         const direct = await Purchases.getProducts({ productIdentifiers: Object.values(V6_PRODUCT_IDS) });
         products = [...products, ...direct.products];
@@ -52,7 +53,7 @@ export const purchaseService = {
         console.warn("[purchaseService] v6 direct lookup failed:", describePurchaseError(error));
       }
     }
-    return Object.fromEntries(Object.entries(V6_PRODUCT_IDS).flatMap(([plan, id]) => {
+    return Object.fromEntries(Object.entries(V6_PRODUCT_IDS).filter(([plan])=>plan!=="plus").flatMap(([plan, id]) => {
       const product = products.find((p) => p.identifier === id || p.identifier.startsWith(`${id}:`));
       return product ? [[plan, product]] : [];
     })) as Partial<Record<keyof typeof V6_PRODUCT_IDS, PurchasesStoreProduct>>;

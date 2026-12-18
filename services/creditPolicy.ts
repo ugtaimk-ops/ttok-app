@@ -1,22 +1,23 @@
 /**
  * v7 credit accounting primitives. This module has no network or database
  * access: the caller must persist each returned state in a server transaction.
- * It is intentionally not connected to live AI or billing routes yet.
+ * Used by the authenticated AI and credit routes.
  */
 
 export type CreditPlan = "free" | "basic" | "pro" | "max" | "legacyPlus";
 export const CREDIT_USD = 0.00001;
-export const PLAN_CREDITS: Record<"free" | "basic" | "pro" | "max", number> = {
-  free: 500, basic: 30_000, pro: 100_000, max: 300_000,
-};
+import { PLAN_CREDITS } from '../shared/creditPlans';
+export { PLAN_CREDITS };
 
 export type CreditGrant = {
+  source?: 'ad';
   id: string;
   plan: CreditPlan;
   granted: number;
   remaining: number;
   startsAt: number;
   expiresAt: number;
+  suspended?: boolean;
 };
 export type CreditAllocation = { grantId: string; amount: number };
 export type CreditHold = {
@@ -33,7 +34,8 @@ export const emptyCreditState = (): CreditState => ({ grants: [], holds: {} });
 
 const clone = (state: CreditState): CreditState => structuredClone(state);
 const validAmount = (value: number) => Number.isSafeInteger(value) && value >= 0;
-const activeGrant = (grant: CreditGrant, now: number) => grant.startsAt <= now && now < grant.expiresAt;
+const withinPeriod = (grant: CreditGrant, now: number) => grant.startsAt <= now && now < grant.expiresAt;
+const activeGrant = (grant: CreditGrant, now: number) => withinPeriod(grant,now) && !grant.suspended;
 const available = (state: CreditState, now: number) => state.grants
   .filter(grant => activeGrant(grant, now) && grant.remaining > 0)
   .sort((a, b) => a.expiresAt - b.expiresAt || a.id.localeCompare(b.id));
@@ -49,7 +51,7 @@ export function freeDayPeriod(now: number): { id: string; startsAt: number; expi
 
 /** Idempotent daily free grant. Call only when the user has no paid entitlement. */
 export function grantFreeDay(state: CreditState, now: number): CreditState {
-  if (state.grants.some(grant => grant.plan !== "free" && activeGrant(grant, now))) return state;
+  if (state.grants.some(grant => grant.source !== 'ad' && grant.plan !== "free" && activeGrant(grant, now))) return state;
   const period = freeDayPeriod(now);
   if (state.grants.some(grant => grant.id === period.id)) return state;
   const next = clone(state);
@@ -145,7 +147,7 @@ export function priceGeminiUsage(usage: GeminiUsage, rates: ModelRates): {
   const estimatedUsd = ((input! - cached - audio) * rates.inputUsdPerMillion +
     audio * (rates.audioInputUsdPerMillion || 0) + cached * rates.cachedInputUsdPerMillion +
     (output! + thinking) * rates.outputUsdPerMillion) / 1_000_000;
-  const credits = Math.max(1, Math.ceil(estimatedUsd / CREDIT_USD - 1e-9));
+  const credits = Math.max(0, Math.ceil(estimatedUsd / CREDIT_USD - 1e-9));
   if (!Number.isSafeInteger(credits)) throw new Error("Credit cost overflow");
   return { credits, estimatedUsd, inputTokens: input!, outputTokens: output!, thinkingTokens: thinking, cachedTokens: cached };
 }
@@ -184,7 +186,7 @@ export function releaseCredits(state: CreditState, requestId: string, now: numbe
   const next = clone(state);
   for (const part of hold.allocations) {
     const grant = next.grants.find(item => item.id === part.grantId);
-    if (grant && activeGrant(grant, now)) grant.remaining += part.amount;
+    if (grant && withinPeriod(grant, now)) grant.remaining += part.amount;
   }
   next.holds[requestId].status = "released";
   return next;
@@ -192,7 +194,7 @@ export function releaseCredits(state: CreditState, requestId: string, now: numbe
 
 /** Settle actual usage, return unused reserve. Unexpected overage is recorded. */
 export function settleCredits(state: CreditState, requestId: string, actual: number, now: number): CreditState {
-  if (!validAmount(actual) || actual < 1) throw new Error("Invalid actual credit cost");
+  if (!validAmount(actual)) throw new Error("Invalid actual credit cost");
   const hold = state.holds[requestId];
   if (!hold || hold.status !== "reserved") return state;
   const next = clone(state);
@@ -203,7 +205,7 @@ export function settleCredits(state: CreditState, requestId: string, actual: num
     for (const part of [...target.allocations].reverse()) {
       const grant = next.grants.find(item => item.id === part.grantId);
       const restored = Math.min(giveBack, part.amount);
-      if (grant && activeGrant(grant, now)) grant.remaining += restored;
+      if (grant && withinPeriod(grant, now)) grant.remaining += restored;
       part.amount -= restored;
       giveBack -= restored;
       if (!giveBack) break;

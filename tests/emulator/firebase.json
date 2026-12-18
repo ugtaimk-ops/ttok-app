@@ -1,0 +1,1 @@
+{"firestore":[{"database":"ai-studio-22fbd27c-5516-4028-bd17-a6d4ba99710b","rules":"firestore.rules"}],"emulators":{"firestore":{"host":"127.0.0.1","port":8089},"ui":{"enabled":false},"singleProjectMode":true}}

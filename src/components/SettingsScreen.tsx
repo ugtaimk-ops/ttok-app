@@ -1,3 +1,4 @@
+import {PRIVACY_POLICY_URL,ACCOUNT_DELETION_URL} from '../lib/legalLinks';
 import BackButton from "./BackButton";
 import { useScreenBack } from "../lib/screenBack";
 import { useState, useEffect, useRef } from "react";
@@ -20,6 +21,7 @@ import TermsContent, { TERMS_VERSION } from "./TermsContent";
 interface SettingsScreenProps {
   darkMode: boolean;
   planPreview?: "free" | "pro";
+  onStartTutorial?: () => void;
   onToggleDarkMode: () => void;
   onLogout: () => void;
   onDeleteAccount: () => Promise<void>;
@@ -34,6 +36,7 @@ interface SettingsScreenProps {
 export default function SettingsScreen({ 
   darkMode, 
   planPreview,
+  onStartTutorial,
   onToggleDarkMode, 
   onLogout, 
   onDeleteAccount,
@@ -274,6 +277,7 @@ export default function SettingsScreen({
 
         </div>
 
+        {onStartTutorial&&<button type="button" onClick={onStartTutorial} className="w-full rounded-3xl border border-slate-200 bg-white dark:bg-slate-900 dark:border-slate-700 px-5 py-4 text-left font-bold text-brand">앱 사용법 다시 보기</button>}
         {/* 2.5. PREMIUM / SUBSCRIPTION */}
         <PremiumSection user={user} darkMode={darkMode} planPreview={planPreview} />
 
@@ -325,6 +329,7 @@ export default function SettingsScreen({
           </button>
         </div>
 
+        <div className="flex flex-wrap justify-center gap-4 py-3 text-sm text-brand underline"><a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">개인정보처리방침</a><a href={ACCOUNT_DELETION_URL} target="_blank" rel="noopener noreferrer">계정 삭제 안내</a></div>
         {/* 4. LOG OUT & DATA PURGE DANGER ZONE */}
         <div className={`p-5 sm:p-6 rounded-[24px] sm:rounded-[32px] border ${
           darkMode ? "bg-rose-950/20 border-rose-500/10" : "bg-rose-50/20 border-rose-100"

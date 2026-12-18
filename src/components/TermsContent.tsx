@@ -1,4 +1,5 @@
-export const TERMS_VERSION = "2026-10-31";
+import {PRIVACY_POLICY_URL,ACCOUNT_DELETION_URL} from '../lib/legalLinks';
+export const TERMS_VERSION = "2026-12-18";
 
 export default function TermsContent() {
   return (
@@ -29,10 +30,10 @@ export default function TermsContent() {
                       2. <strong className="text-brand font-bold">개인정보 보호 최우선 설계 원칙:</strong><br />
                       • 발표 연습을 시작하면 카메라와 마이크를 이용해 녹화합니다. 연습 종료 시 녹화한 영상과 음성을 AI 분석 서버와 Google Gemini에 전송해 발표 점수와 피드백을 생성합니다. 이용자는 최초 이용 시 이 처리에 동의합니다.<br />
                       • 영상·음성 원본은 똑 서버의 파일 저장소에 보관하지 않습니다. 요청 처리가 끝나면 기기의 임시 녹화 데이터도 정리합니다.<br />
-                      • AI 사진 분석에는 선택한 이미지가 분석 서버와 AI 제공업체에 전송될 수 있습니다.<br />
+                      • AI 질문·요약·문제 생성·풀이에는 입력한 채팅, 첨부한 사진·성적표 등 자료와 선택적으로 공유한 일정·할 일이 똑 서버와 Google Gemini에 전송됩니다. 연락처·비밀번호 등 불필요한 개인정보는 입력하지 마세요.<br />
                       • PDF 대본 저장은 기기에서 처리하며, 사용자가 공유를 선택한 경우에만 선택한 앱에 전달됩니다.<br />
-                      • 일정, 프로필, 발표 결과 등 계정 동기화 데이터는 Firebase에 보관될 수 있습니다.<br />
-                      • AI 제공업체의 데이터 처리 조건은 해당 업체의 정책에 따릅니다.<br />
+                      • 일정, 프로필, 발표 결과와 대화 기록은 계정 동기화를 위해 Firebase에 보관됩니다. 채팅 사진 원본은 대화 기록에 보관하지 않습니다.<br />
+                      • AI 제공업체의 데이터 처리 조건은 해당 업체의 정책에 따릅니다. 광고 기능을 사용할 경우 Google AdMob의 동의 절차와 광고 데이터 처리가 적용될 수 있습니다.<br />
                       • 모든 통신은 HTTPS를 사용합니다.
                     </p>
                   </div>
@@ -58,7 +59,7 @@ export default function TermsContent() {
                 </div>
 
                 <div>
-                  <p className="font-extrabold text-slate-800 dark:text-slate-100 text-sm mb-1">제 6 조 (똑 PRO 유료 구독 및 결제)</p>
+                  <p className="font-extrabold text-slate-800 dark:text-slate-100 text-sm mb-1">제 6 조 (유료 구독, AI 크레딧 및 결제)</p>
                   <div className="space-y-2">
                     <p>
                       1. 똑(TTOK)은 무료로 제공되는 기본 서비스 외에, 유료 구독 상품인 <strong className="text-brand font-bold">"똑 PRO"</strong>를 제공합니다. 똑 PRO 구독 시 월간 AI 기능 이용 횟수가 확대되며, AI 추천 리포트 등 PRO 전용 기능을 이용할 수 있습니다.
@@ -113,6 +114,7 @@ export default function TermsContent() {
                   </p>
                 </div>
 
+                <p><a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="underline text-brand">개인정보처리방침</a> · <a href={ACCOUNT_DELETION_URL} target="_blank" rel="noopener noreferrer" className="underline text-brand">계정 및 데이터 삭제 안내</a></p>
               </div>
 
   );

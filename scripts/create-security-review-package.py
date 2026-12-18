@@ -18,7 +18,7 @@ EXTRA = (
 ALLOWED_EXTENSIONS = {
     ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".java", ".kt",
     ".swift", ".xml", ".gradle", ".properties", ".plist", ".css",
-    ".html", ".md", ".json", ".yaml", ".yml", ".rules", ".py",
+    ".html", ".md", ".json", ".yaml", ".yml", ".rules", ".py", ".pro", ".patch",
 }
 EXCLUDE_PARTS = {
     "node_modules", "vendor", "dist", "build", "coverage", ".npm-cache",

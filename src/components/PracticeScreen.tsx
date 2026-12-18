@@ -4,6 +4,7 @@ import { localizedText } from "../lib/localization";
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { ScriptItem, PracticeLog } from "../types";
+import { normalizePracticeResult } from "../../services/practiceValidation";
 import { getApiUrl, robustFetch, getTodayDateString, readApiJson, ApiError } from "../lib/api";
 import { isNativeApp, openNativeSettings } from "../lib/capacitor";
 import { Capacitor } from "@capacitor/core";
@@ -588,18 +589,12 @@ export default function PracticeScreen({
 
       const data = await readApiJson(res);
       if (controller.signal.aborted) return;
-      if (!data || typeof data.totalScore !== "number" || !data.scores || !data.feedback) {
-        throw new ApiError("분석 결과가 완성되지 않았어요. 다시 시도해 주세요.");
-      }
+      const result = normalizePracticeResult(data);
 
       const logPayload = {
         topic: payload.topic,
-        totalScore: data.totalScore,
+        ...result,
         duration: payload.duration,
-        scores: data.scores,
-        voiceAnalysis: data.voiceAnalysis,
-        videoAnalysis: data.videoAnalysis,
-        feedback: data.feedback
       };
 
       const today = new Date();
@@ -622,13 +617,13 @@ export default function PracticeScreen({
   const getRadarData = () => {
     if (!analysisResult) return [];
     return [
-      { subject: "시선", score: analysisResult.scores?.eye_contact ?? 0, fullMark: 100 },
-      { subject: "목소리", score: analysisResult.scores?.voice ?? 0, fullMark: 100 },
-      { subject: "발음", score: analysisResult.scores?.pronunciation ?? 0, fullMark: 100 },
-      { subject: "자세", score: analysisResult.scores?.posture ?? 0, fullMark: 100 },
-      { subject: "손동작", score: analysisResult.scores?.gestures ?? 0, fullMark: 100 },
-      { subject: "표정", score: analysisResult.scores?.expression ?? 0, fullMark: 100 }
-    ];
+      { subject: "시선", score: analysisResult.scores.eye_contact, fullMark: 100 },
+      { subject: "목소리", score: analysisResult.scores.voice, fullMark: 100 },
+      { subject: "발음", score: analysisResult.scores.pronunciation, fullMark: 100 },
+      { subject: "자세", score: analysisResult.scores.posture, fullMark: 100 },
+      { subject: "손동작", score: analysisResult.scores.gestures, fullMark: 100 },
+      { subject: "표정", score: analysisResult.scores.expression, fullMark: 100 }
+    ].filter(item=>item.score!==null);
   };
 
   const scriptPanel = !isGeneratingScript && generatedScript ? (
@@ -1508,13 +1503,14 @@ export default function PracticeScreen({
                 }`}>
                   <div className="flex items-center gap-4">
                     <div className="w-16 h-16 bg-brand-light dark:bg-brand/10 text-brand rounded-2xl flex items-center justify-center font-black text-2xl">
-                      {analysisResult.totalScore}
+                      {analysisResult.totalScore ?? "N/A"}
                     </div>
                     <div>
                       <span className="text-[10px] font-black uppercase text-brand bg-brand-light dark:bg-brand/15 px-2.5 py-0.5 rounded">
                         REHEARSAL SCORE
                       </span>
                       <h2 className="text-xl font-bold tracking-tight-sf mt-1 text-slate-800 dark:text-slate-100">"{analysisResult.topic}" 발표 분석 결과</h2>
+                      <p className="mt-2 text-xs text-slate-500">영상·음성에 대한 AI의 연습용 의견이에요. 기기로 정밀 측정한 값이나 절대적인 발표 능력 평가가 아니에요. 관찰할 수 없는 항목은 N/A로 표시하고 종합 점수에서 제외해요.</p>
                       <p className="text-xs text-slate-400 mt-0.5">발표 소요 시간: {analysisResult.duration}초</p>
                     </div>
                   </div>
@@ -1591,7 +1587,7 @@ export default function PracticeScreen({
                         <MessageSquare size={16} className="text-brand" /> 똑똑 선생님의 구체적 피드백
                       </h3>
                       <div className="space-y-2">
-                        {(analysisResult.feedback || []).map((f, idx) => (
+                        {analysisResult.feedback.map((f, idx) => (
                           <div
                             key={idx}
                             className="p-3.5 bg-brand-light/30 border border-brand/5 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold leading-relaxed"
@@ -1605,6 +1601,7 @@ export default function PracticeScreen({
                     {/* Speech / Audio & Video specifications details */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
 
+                      <p className="text-xs text-slate-500">{Object.entries(analysisResult.scores).filter(([,score])=>score===null).map(([key])=>({eye_contact:"시선",voice:"목소리",pronunciation:"발음",posture:"자세",gestures:"손동작",expression:"표정"}[key])+": N/A").join(" · ")}</p>
                       {/* Voice details */}
                       <div className={`p-5 rounded-[32px] border ${
                         darkMode ? "bg-slate-900 border-slate-800/80" : "bg-white border-slate-100"
@@ -1613,19 +1610,19 @@ export default function PracticeScreen({
                         <div className="space-y-2 mt-3 text-xs">
                           <div className="flex justify-between border-b border-slate-100 dark:border-slate-800 pb-1.5">
                             <span className="text-slate-400">말의 속도</span>
-                            <span className="font-bold text-slate-800 dark:text-slate-200">{analysisResult.voiceAnalysis?.speed ?? "보통"}</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-200">{analysisResult.voiceAnalysis?.speed || "분석 불가"}</span>
                           </div>
                           <div className="flex justify-between border-b border-slate-100 dark:border-slate-800 pb-1.5">
                             <span className="text-slate-400">선명한 발음</span>
-                            <span className="font-bold text-slate-800 dark:text-slate-200">{analysisResult.voiceAnalysis?.pronunciation ?? "보통"}</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-200">{analysisResult.voiceAnalysis?.pronunciation || "분석 불가"}</span>
                           </div>
                           <div className="flex justify-between border-b border-slate-100 dark:border-slate-800 pb-1.5">
                             <span className="text-slate-400">불필요 단어 수</span>
-                            <span className="font-black text-brand">{analysisResult.voiceAnalysis?.fillerWordsCount ?? 0}회 (음/어)</span>
+                            <span className="font-black text-brand">{Number.isSafeInteger(analysisResult.voiceAnalysis?.fillerWordsCount) && analysisResult.voiceAnalysis.fillerWordsCount >= 0 ? `${analysisResult.voiceAnalysis.fillerWordsCount}회 (음/어)` : "분석 불가"}</span>
                           </div>
                           <div className="flex justify-between pb-1">
                             <span className="text-slate-400">안정적 쉼표</span>
-                            <span className="font-bold text-slate-800 dark:text-slate-200">{analysisResult.voiceAnalysis?.pauses ?? "적절함"}</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-200">{analysisResult.voiceAnalysis?.pauses || "분석 불가"}</span>
                           </div>
                         </div>
                       </div>
@@ -1638,19 +1635,19 @@ export default function PracticeScreen({
                         <div className="space-y-2 mt-3 text-xs">
                           <div className="flex justify-between border-b border-slate-100 dark:border-slate-800 pb-1.5">
                             <span className="text-slate-400">시선 처리</span>
-                            <span className="font-bold text-slate-800 dark:text-slate-200">{analysisResult.videoAnalysis?.eyeContact ?? "안정적"}</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-200">{analysisResult.videoAnalysis?.eyeContact || "분석 불가"}</span>
                           </div>
                           <div className="flex justify-between border-b border-slate-100 dark:border-slate-800 pb-1.5">
                             <span className="text-slate-400">바른 자세</span>
-                            <span className="font-bold text-slate-800 dark:text-slate-200">{analysisResult.videoAnalysis?.posture ?? "바름"}</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-200">{analysisResult.videoAnalysis?.posture || "분석 불가"}</span>
                           </div>
                           <div className="flex justify-between border-b border-slate-100 dark:border-slate-800 pb-1.5">
                             <span className="text-slate-400">제스처/손짓</span>
-                            <span className="font-bold text-slate-800 dark:text-slate-200">{analysisResult.videoAnalysis?.gestures ?? "적절함"}</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-200">{analysisResult.videoAnalysis?.gestures || "분석 불가"}</span>
                           </div>
                           <div className="flex justify-between pb-1">
                             <span className="text-slate-400">안면 표정</span>
-                            <span className="font-bold text-slate-800 dark:text-slate-200">{analysisResult.videoAnalysis?.expression ?? "밝음"}</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-200">{analysisResult.videoAnalysis?.expression || "분석 불가"}</span>
                           </div>
                         </div>
                       </div>
