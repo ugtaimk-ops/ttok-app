@@ -67,6 +67,17 @@ export function isAdMobSetupVerification(verified:{nonce:string;params:URLSearch
   return verified.nonce===ADMOB_SSV_SETUP_DATA&&verified.params.get('reward_amount')===String(AD_POLICY.rewardCredits);
 }
 
+export function verifyAdMobSetupCallback(rawQuery:string,keys:Map<string,string>,now=Date.now()){
+  const params=verifyAdMobCallback(rawQuery,keys);
+  if(params.getAll('custom_data').length!==1||params.get('custom_data')!==ADMOB_SSV_SETUP_DATA)return false;
+  // The console sends sample reward claims, not an issued user ad session.
+  // This branch verifies connectivity/signature only and can never pay credits.
+  const timestamp=Number(params.get('timestamp'));
+  if(params.getAll('timestamp').length!==1||!Number.isSafeInteger(timestamp)||timestamp>now+300_000||now-timestamp>7*86400_000)
+    throw Error('Invalid AdMob setup timestamp');
+  return true;
+}
+
 export async function acceptAdMobCallback(rawQuery: string): Promise<"granted" | "duplicate" | "daily-cap" | "setup-verified"> {
   const expectedUnits=[process.env.ADMOB_REWARDED_AD_UNIT_ID,process.env.ADMOB_REWARDED_AD_UNIT_ID_IOS].filter(Boolean);
   if (!expectedUnits.length) throw new Error("AdMob reward unit is not configured");
@@ -74,6 +85,7 @@ export async function acceptAdMobCallback(rawQuery: string): Promise<"granted" |
   const keyId=rawQuery.match(/&key_id=(\d+)$/)?.[1];
   if(keyId&&!keys.has(keyId)){keys=await getKeys(true);if(!keys.has(keyId))throw Error('AdMob verification key unavailable');}
   const now=Date.now();
+  if(verifyAdMobSetupCallback(rawQuery,keys,now))return 'setup-verified';
   const verified=validatedAdMobReward(rawQuery,keys,expectedUnits as string[],now);
   if(isAdMobSetupVerification(verified))return 'setup-verified';
   const {params,txId,nonce,timestamp,unit:expectedUnit}=verified;

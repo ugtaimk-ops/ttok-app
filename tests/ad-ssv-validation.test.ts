@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,sign} from 'node:crypto';
-import {validatedAdMobReward,isAdMobSetupVerification} from '../services/adRewardService';
+import {validatedAdMobReward,isAdMobSetupVerification,verifyAdMobSetupCallback} from '../services/adRewardService';
 import {ADMOB_SSV_SETUP_DATA} from '../shared/adPolicy';
 const unit='ca-app-pub-3940256099942544/5224354917',now=Date.now();
 const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
@@ -27,4 +27,14 @@ test('console setup checks still require valid signature, configured unit and ex
 test('SSV rejects bad signatures, units, duplicate claims, reward, timestamps, and nonce',()=>{
  for(const raw of [signed().replace('reward_amount=200','reward_amount=400'),signed({ad_unit:'0000000000'}),signed({},'&ad_unit=5224354917'),signed({reward_amount:'500'}),signed({timestamp:String(now-8*86400000)}),signed({custom_data:'invalid'}),signed().replace('key_id=7','key_id=8')])
   assert.throws(()=>validatedAdMobReward(raw,keys,[unit],now));
+});
+
+test('signed console sample claims only verify connectivity and never satisfy real payout validation',()=>{
+ const raw=signed({custom_data:ADMOB_SSV_SETUP_DATA,ad_unit:'sample-unit',reward_item:'sample-item',reward_amount:'10',transaction_id:'sample'});
+ assert.equal(verifyAdMobSetupCallback(raw,keys,now),true);
+ assert.throws(()=>validatedAdMobReward(raw,keys,[unit],now));
+ assert.equal(verifyAdMobSetupCallback(signed(),keys,now),false);
+ assert.throws(()=>verifyAdMobSetupCallback(raw.replace('reward_amount=10','reward_amount=11'),keys,now));
+ assert.throws(()=>verifyAdMobSetupCallback(signed({custom_data:ADMOB_SSV_SETUP_DATA,timestamp:String(now-8*86400000)}),keys,now));
+ assert.equal(verifyAdMobSetupCallback(signed({custom_data:ADMOB_SSV_SETUP_DATA},'&custom_data=other'),keys,now),false);
 });
